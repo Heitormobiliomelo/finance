@@ -1,7 +1,7 @@
 // Service worker: app shell em cache para abrir offline e destino do "Compartilhar" do Android.
 // Dados financeiros NUNCA ficam aqui de forma permanente: chamadas ao Google vão direto para a rede.
 // A única exceção é o arquivo compartilhado, guardado por instantes até o app abrir e enviá-lo ao Drive.
-const VERSAO = "financas-v0.6.0+a29c27f245";
+const VERSAO = "financas-v0.6.0+c3a0bfc274";
 const SHELL = [
   "./", "./index.html", "./config.js", "./manifest.webmanifest",
   "./css/tokens.css", "./css/app.css", "./css/kit.css",
@@ -11,7 +11,9 @@ const SHELL = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: "reload" ignora o cache HTTP do navegador (o GitHub Pages manda max-age=600): sem isso a versão nova
+  // podia nascer com arquivos da versão anterior.
+  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSAO && k !== "compartilhado").map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -35,7 +37,8 @@ self.addEventListener("fetch", (e) => {
   // Stale-while-revalidate para o shell.
   e.respondWith(caches.open(VERSAO).then(async (cache) => {
     const cached = await cache.match(e.request, { ignoreSearch: true });
-    const rede = fetch(e.request).then((r) => { if (r.ok) cache.put(e.request, r.clone()); return r; }).catch(() => cached);
+    // Revalida sem o cache HTTP do navegador, para a próxima abertura já ter o arquivo publicado.
+    const rede = fetch(e.request.url, { cache: "no-cache" }).then((r) => { if (r.ok) cache.put(e.request, r.clone()); return r; }).catch(() => cached);
     return cached || rede;
   }));
 });
