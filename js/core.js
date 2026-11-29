@@ -1,0 +1,475 @@
+// Núcleo: formatação, armazenamento local, login Google, Drive e registro de decisões.
+// Sem dependências e sem backend: os dados vão do Drive direto para o aparelho.
+import { adaptarEstado } from "./adaptador.js";
+
+export const CFG = window.FINANCAS_CONFIG;
+export const DEMO = new URLSearchParams(location.search).has("demo");
+export const FACES = ["cartao", "investimentos"];
+
+// ---------- DOM ----------
+export const $ = (s, r = document) => r.querySelector(s);
+export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------- Formatação (pt-BR) ----------
+const nf0 = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const ND = "n/d";
+export const sinal = (v) => (v > 0 ? "+" : v < 0 ? "−" : "");
+/** R$ sem centavos: padrão do app (finance-driven, leitura rápida). */
+export const brl = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + nf0.format(Math.abs(v)));
+export const brlC = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + nf2.format(Math.abs(v)));
+export const brlK = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + nf1.format(Math.abs(v) / 1000).replace(/,0$/, "") + " mil");
+export const brlD = (v) => (v == null ? ND : sinal(v) + "R$ " + nf0.format(Math.abs(v)));
+export const pct = (v, casas = 2) => (v == null ? ND : sinal(v) + (casas === 1 ? nf1 : casas === 0 ? nf0 : nf2).format(Math.abs(v)) + "%");
+export const pctAbs = (v, casas = 0) => (v == null ? ND : (casas === 1 ? nf1 : casas === 2 ? nf2 : nf0).format(v) + "%");
+export const pp = (v) => (v == null ? ND : sinal(v) + nf2.format(Math.abs(v)) + " p.p.");
+export const n1 = (v) => nf1.format(v);
+/** Classe de cor para retorno: subir é bom. */
+export const cls = (v) => (v == null || v === 0 ? "" : v > 0 ? "pos" : "neg");
+/** Classe de cor para gasto: subir é ruim. */
+export const clsGasto = (v) => (v == null || v === 0 ? "" : v > 0 ? "neg" : "pos");
+
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+export const mesCurto = (am) => { const [a, m] = am.split("-"); return `${MESES[+m - 1]}/${a.slice(2)}`; };
+export const mesLongo = (am) => { const [a, m] = am.split("-"); return `${MESES_LONGOS[+m - 1]} de ${a}`; };
+export const mesNome = (am) => MESES[+am.split("-")[1] - 1];
+export const somaMeses = (am, n) => { const [a, m] = am.split("-").map(Number); const t = a * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
+export const difMeses = (a, b) => { const [y1, m1] = a.split("-").map(Number), [y2, m2] = b.split("-").map(Number); return (y2 - y1) * 12 + (m2 - m1); };
+export const hojeAm = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+export const dataCurta = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+
+// ---------- Ícones (traço único, estilo SF Symbols) ----------
+export const ICONE = {
+  cartao: '<svg viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/></svg>',
+  invest: '<svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 3 7-8"/><path d="M15 7h5v5"/></svg>',
+  resumo: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
+  decisao: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.8-5"/></svg>',
+  nuvem: '<svg viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/><path d="M12 15.5v-5M9.8 12.6 12 10.4l2.2 2.2"/></svg>',
+  atualizar: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>',
+  ajustes: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="8" cy="12" r=".6" fill="currentColor"/><circle cx="12" cy="12" r=".6" fill="currentColor"/><circle cx="16" cy="12" r=".6" fill="currentColor"/></svg>',
+  chev: '<svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg>',
+  fechar: '<svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg>',
+};
+
+// ---------- Armazenamento local ----------
+const PREFIXO = "fin:";
+export const ler = (k) => { try { const v = localStorage.getItem(PREFIXO + k); return v ? JSON.parse(v) : null; } catch { return null; } };
+export const gravar = (k, v) => { try { localStorage.setItem(PREFIXO + k, JSON.stringify(v)); } catch { /* cota cheia ou modo privado */ } };
+export function limparTudo() {
+  try { Object.keys(localStorage).filter((k) => k.startsWith(PREFIXO)).forEach((k) => localStorage.removeItem(k)); } catch { }
+}
+
+// ---------- Estado ----------
+// faces[f] = { edicao, serie, erro, sync }; registro[f] = { "AAAA-MM": { id: {valor, nota, em} } }
+export const estado = {
+  faces: Object.fromEntries(FACES.map((f) => [f, { edicao: ler(`${f}:edicao`), serie: ler(`${f}:serie`), erro: null, sync: ler(`${f}:sync`) }])),
+  registro: Object.fromEntries(FACES.map((f) => [f, ler(`${f}:registro`) || {}])),
+  inventario: ler("inventario"),            // arquivos das pastas de entrada e de relatórios (aba Dados)
+  historicoCartao: ler("historicoCartao"),  // AAAA-MM -> resumo de cada fatura lida da nuvem
+  pluggy: ler("pluggy"),                    // _sync_pluggy.json: última sincronização do Open Finance
+  config: { metas: ler("config:metas"), premissas: ler("config:premissas") },   // metas_cartao.json e premissas.json
+  token: null, tokenExp: 0,
+};
+export const temDados = () => FACES.some((f) => estado.faces[f].edicao);
+
+// Eventos simples entre módulos
+const ouvintes = {};
+export const on = (ev, fn) => (ouvintes[ev] ||= []).push(fn);
+export const emit = (ev, d) => (ouvintes[ev] || []).forEach((fn) => fn(d));
+
+// ---------- Google Identity Services (token model) ----------
+function carregarGis() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+    s.onload = ok; s.onerror = () => falha(new Error("Sem conexão com o Google."));
+    document.head.appendChild(s);
+  });
+}
+async function obterToken() {
+  if (estado.token && Date.now() < estado.tokenExp - 60000) return estado.token;
+  if (!CFG.GOOGLE_CLIENT_ID || CFG.GOOGLE_CLIENT_ID.startsWith("COLE_AQUI")) throw new Error("Client ID do Google não configurado em config.js.");
+  await carregarGis();
+  return new Promise((ok, falha) => {
+    const cliente = google.accounts.oauth2.initTokenClient({
+      client_id: CFG.GOOGLE_CLIENT_ID, scope: CFG.SCOPES,
+      callback: (r) => {
+        if (r.error) return falha(new Error(r.error_description || r.error));
+        estado.token = r.access_token; estado.tokenExp = Date.now() + (r.expires_in || 3600) * 1000; ok(estado.token);
+      },
+      error_callback: (e) => falha(new Error(e?.message || "Login cancelado.")),
+    });
+    cliente.requestAccessToken({ prompt: ler("logado") ? "" : "consent" });
+  });
+}
+export function sair() {
+  if (estado.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(estado.token, () => { });
+  estado.token = null;
+  limparTudo();
+  location.reload();
+}
+
+// ---------- Drive ----------
+async function drive(url, opts = {}) {
+  const token = await obterToken();
+  const r = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+  if (r.status === 401) { estado.token = null; throw new Error("Sessão expirada. Toque em atualizar."); }
+  if (r.status === 403) throw new Error("Sem permissão no Drive. Saia e entre de novo para conceder o acesso.");
+  if (!r.ok) throw new Error(`Drive respondeu ${r.status}.`);
+  return r;
+}
+const CAMPOS = "nextPageToken,files(id,name,modifiedTime,createdTime,size,mimeType,parents)";
+/** Lista com paginação (pastas com histórico longo passam de 100 arquivos). */
+async function listar(q, orderBy = "name desc") {
+  const out = []; let pageToken = "";
+  do {
+    const p = new URLSearchParams({ q, orderBy, pageSize: "200", fields: CAMPOS, spaces: "drive" });
+    if (pageToken) p.set("pageToken", pageToken);
+    const j = await (await drive(`https://www.googleapis.com/drive/v3/files?${p}`)).json();
+    out.push(...(j.files || [])); pageToken = j.nextPageToken || "";
+  } while (pageToken);
+  return out;
+}
+const baixar = async (id) => (await drive(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).text();
+const naPasta = (pasta) => `'${pasta}' in parents and trashed = false`;
+const emPastas = (ids) => `(${ids.map((i) => `'${i}' in parents`).join(" or ")}) and trashed = false`;
+const configurada = (fc) => fc?.pasta && !fc.pasta.startsWith("COLE_AQUI");
+
+/**
+ * Escolhe a edição: maior AAAA-MM do nome. No mesmo mês, segue a convenção do Cowork: o nome SEM sufixo
+ * é a versão vigente e "_rN" é revisão arquivada; sem o nome base, vale o maior N; empate, o modificado por último.
+ * (Data de modificação sozinha falha: em nov/26 o "_r3" arquivado foi tocado depois da revisão 4 vigente.)
+ */
+export function escolherEdicao(arquivos, padrao) {
+  const re = new RegExp(padrao);
+  // "_revN" (contrato antigo do app) = revisão MAIS NOVA que o nome base; "_rN" (Cowork) = revisão ARQUIVADA.
+  const rev = (m) => {
+    if (!m[3]) return m[1] === "app" ? 1 : Infinity;
+    const n = +m[3].replace(/\D/g, "");
+    return m[3].startsWith("_rev") ? n : n - 1e6;   // arquivadas ficam abaixo da vigente; entre elas, maior N é a mais nova
+  };
+  return arquivos.map((f) => ({ f, m: f.name.match(re) })).filter((x) => x.m)
+    .sort((a, b) => b.m[2].localeCompare(a.m[2]) || rev(b.m) - rev(a.m) || String(b.f.modifiedTime).localeCompare(String(a.f.modifiedTime)))[0]?.f || null;
+}
+const prepararEdicao = (json) => (json.schema === 2 ? adaptarEstado(json) : json);
+
+/** Carrega a edição mais recente de uma face e a série, se houver. */
+async function carregarFaceDrive(face) {
+  const fc = CFG.faces[face];
+  if (!configurada(fc)) throw new Error("Pasta do Drive não configurada para esta face (config.js).");
+  const arquivos = await listar(naPasta(fc.pasta), "modifiedTime desc");
+  const ed = escolherEdicao(arquivos, fc.padrao);
+  if (!ed) throw new Error("Nenhuma edição (JSON) na pasta de relatórios.");
+  const serieArq = fc.serie ? arquivos.find((f) => f.name === fc.serie) : null;   // já em modifiedTime desc
+  const [txt, txtSerie] = await Promise.all([baixar(ed.id), serieArq ? baixar(serieArq.id) : null]);
+  return { edicao: prepararEdicao(JSON.parse(txt)), serie: txtSerie ? parseCsv(txtSerie) : null, arquivo: ed.name };
+}
+async function carregarFaceDemo(face) {
+  const d = CFG.demo[face];
+  const [e, s] = await Promise.all([fetch(d.edicao), d.serie ? fetch(d.serie) : null]);
+  if (!e.ok) throw new Error("Arquivo de demonstração ausente.");
+  return { edicao: prepararEdicao(await e.json()), serie: s ? parseCsv(await s.text()) : null, arquivo: d.edicao.split("/").pop() };
+}
+
+// ---------- Inventário das entradas (aba Dados) ----------
+/** Lista, uma vez, todas as pastas das fontes e das faces. Fica em cache no aparelho. */
+async function carregarInventario() {
+  if (DEMO) return (await (await fetch(CFG.demo.inventario)).json()).files;
+  const ids = [...new Set([...CFG.fontes.flatMap((f) => f.pastas), ...Object.values(CFG.faces).map((f) => f.pasta)])];
+  return listar(emPastas(ids), "modifiedTime desc");
+}
+
+// ---------- Histórico do cartão a partir dos CSVs na nuvem ----------
+/** Valor no formato do Nubank: "1.401,95", "- 3,98" (BR) ou "5600.00" (US). Mesma regra do pipeline. */
+export function valorNubank(s) {
+  let t = String(s ?? "").replace(/\s/g, "");
+  const neg = t.startsWith("-"); if (neg) t = t.slice(1);
+  const c = t.includes(","), p = t.includes(".");
+  if (c && p) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  else if (c) t = t.replace(",", ".");
+  else if (p) { const [i, f] = [t.slice(0, t.lastIndexOf(".")), t.slice(t.lastIndexOf(".") + 1)]; if (f.length === 3 && /^\d+$/.test(i)) t = i + f; }
+  const v = Number(t);
+  return Number.isFinite(v) ? (neg ? -v : v) : 0;
+}
+/** Linhas CSV com aspas ("IOF de ""X""", "1.401,95"). */
+function linhasCsv(txt) {
+  const out = [];
+  for (const l of txt.replace(/^﻿/, "").split(/\r?\n/)) {
+    if (!l.trim()) continue;
+    const cel = []; let cur = "", q = false;
+    for (let i = 0; i < l.length; i++) {
+      const ch = l[i];
+      if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+      else if (ch === '"') q = true; else if (ch === ",") { cel.push(cur); cur = ""; } else cur += ch;
+    }
+    cel.push(cur); out.push(cel);
+  }
+  return out;
+}
+/** Resumo de uma fatura: total (sem pagamentos), à vista, parcelas novas e antigas, nº de lançamentos. */
+export function resumirFatura(txt) {
+  const [cab, ...ls] = linhasCsv(txt);
+  const ix = (k) => cab.findIndex((c) => c.trim().toLowerCase() === k);
+  const iT = ix("title"), iA = ix("amount"), iD = ix("date");
+  if (iT < 0 || iA < 0) throw new Error("CSV sem as colunas title e amount.");
+  const r = { total: 0, avista: 0, novas: 0, antigas: 0, n: 0, pagamento: 0, de: null, ate: null, maiores: [] };
+  const todos = [];
+  for (const c of ls) {
+    const t = (c[iT] || "").trim(); if (!t) continue;
+    const v = valorNubank(c[iA]);
+    if (/pagamento recebido|pagamento de fatura/i.test(t)) { r.pagamento += v; continue; }
+    r.total += v; r.n++;
+    const m = t.match(/parcela\s+(\d+)\s*\/\s*(\d+)/i);
+    if (m) r[+m[1] === 1 ? "novas" : "antigas"] += v; else r.avista += v;
+    if (v > 0) todos.push({ t, v: Math.round(v * 100) / 100, parcela: m ? `${m[1]}/${m[2]}` : null });
+    const d = c[iD]; if (d) { if (!r.de || d < r.de) r.de = d; if (!r.ate || d > r.ate) r.ate = d; }
+  }
+  r.maiores = todos.sort((a, b) => b.v - a.v).slice(0, 6);   // explicam o mês na aba Orçamento
+  return r;
+}
+/** Baixa (com cache por id + data de modificação) e resume todas as faturas da nuvem. */
+async function carregarHistoricoCartao(inv) {
+  const fonte = CFG.fontes.find((f) => f.id === "nubank"); const re = new RegExp(fonte.padrao, "i");
+  // Um arquivo por mês: se houver duas versões do mesmo mês, vale a modificada por último.
+  const porMes = {};
+  inv.filter((f) => fonte.pastas.some((p) => f.parents?.includes(p)) && re.test(f.name)).forEach((f) => {
+    const [, a, m] = f.name.match(re), ym = `${a}-${m}`;
+    if (!porMes[ym] || String(f.modifiedTime) > String(porMes[ym].modifiedTime)) porMes[ym] = f;
+  });
+  const arqs = Object.values(porMes);
+  const cache = ler("cartao:historico2") || {};
+  const out = {};
+  await Promise.all(arqs.map(async (f) => {
+    const [, a, m] = f.name.match(re); const ym = `${a}-${m}`;
+    const chave = `${f.id}@${f.modifiedTime}`;
+    if (!cache[chave]) {
+      const txt = DEMO ? await (await fetch(CFG.demo.csvCartao + f.name)).text() : await baixar(f.id);
+      cache[chave] = resumirFatura(txt);
+    }
+    out[ym] = { ...cache[chave], arquivo: f.name, id: f.id };
+  }));
+  // poda chaves que não existem mais
+  const vivas = new Set(arqs.map((f) => `${f.id}@${f.modifiedTime}`));
+  Object.keys(cache).forEach((k) => { if (!vivas.has(k)) delete cache[k]; });
+  gravar("cartao:historico2", cache);
+  return out;
+}
+
+/** Atualiza inventário e histórico. Falhas aqui não afetam as faces. */
+export async function atualizarNuvem() {
+  const inv = await carregarInventario();
+  estado.inventario = inv; gravar("inventario", inv);
+  try { estado.historicoCartao = await carregarHistoricoCartao(inv); gravar("historicoCartao", estado.historicoCartao); }
+  catch (e) { estado.erroHistorico = e.message; }
+  try {
+    const f = inv.find((x) => x.name === "_sync_pluggy.json");
+    const txt = DEMO ? (f ? await (await fetch(CFG.demo.pluggy)).text() : null) : f ? await baixar(f.id) : null;
+    estado.pluggy = txt ? { ...JSON.parse(txt), _modificado: f.modifiedTime } : null; gravar("pluggy", estado.pluggy);
+  } catch { /* sem sincronização: a conexão aparece como possível */ }
+  return inv;
+}
+
+// ---------- Envio de arquivos de entrada ----------
+const MESES_NOME = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+/** AAAA-MM a partir do nome do arquivo, segundo a fonte. */
+export function mesDoArquivo(fonte, nome) {
+  const m = nome.match(new RegExp(fonte.padrao, "i")); if (!m) return null;
+  if (fonte.mesPorNome) { const i = MESES_NOME.indexOf(m[2].toLowerCase().replace("ç", "c")); return i < 0 ? null : `${m[1]}-${String(i + 1).padStart(2, "0")}`; }
+  return `${m[1]}-${m[2]}`;
+}
+/** Reconhece a fonte pelo nome; para CSV do Nubank sem o nome padrão, pelo conteúdo. */
+export async function identificarArquivo(file) {
+  for (const f of CFG.fontes) if (new RegExp(f.padrao, "i").test(file.name)) return { fonte: f, nome: file.name, mes: mesDoArquivo(f, file.name) };
+  if (/\.csv$/i.test(file.name)) {
+    const txt = await file.text();
+    const cab = linhasCsv(txt)[0]?.map((c) => c.trim().toLowerCase()) || [];
+    if (["date", "title", "amount"].every((k) => cab.includes(k))) {
+      const r = resumirFatura(txt);
+      // A fatura do mês M fecha dia 15 de M: o último lançamento cai antes do fechamento.
+      const ym = r.ate ? r.ate.slice(0, 7) : null;
+      return { fonte: CFG.fontes.find((f) => f.id === "nubank"), nome: ym ? `Nubank_${ym}-15.csv` : file.name, mes: ym, resumo: r, renomeado: true };
+    }
+  }
+  return { fonte: null, nome: file.name, mes: null };
+}
+/** Sobe o arquivo para a primeira pasta da fonte; com substituirId, troca o conteúdo do arquivo existente
+ *  (o Drive guarda a versão anterior no histórico de revisões, então é reversível). Em demonstração, não envia nada. */
+export async function enviarArquivo(fonte, file, nome, substituirId = null) {
+  if (DEMO) return { id: "demo", name: nome, demo: true };
+  if (substituirId) {
+    const r = await drive(`https://www.googleapis.com/upload/drive/v3/files/${substituirId}?uploadType=media&fields=id,name,modifiedTime,parents`, { method: "PATCH", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+    return r.json();
+  }
+  const meta = { name: nome, parents: [fonte.pastas[0]] };
+  const fd = new FormData();
+  fd.append("metadata", new Blob([JSON.stringify(meta)], { type: "application/json" }));
+  fd.append("file", file);
+  const r = await drive("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,parents", { method: "POST", body: fd });
+  return r.json();
+}
+export function parseCsv(txt) {
+  const [cab, ...linhas] = txt.trim().split(/\r?\n/);
+  const cols = cab.split(",");
+  return linhas.map((l) => {
+    const v = l.split(","), o = {};
+    cols.forEach((c, i) => { o[c] = c === "mes" ? v[i] : v[i] === "" || v[i] == null ? null : Number(v[i]); });
+    return o;
+  });
+}
+
+/** Atualiza todas as faces de forma independente: uma face com erro não derruba a outra. */
+export async function atualizarTudo() {
+  const res = await Promise.allSettled(FACES.map((f) => (DEMO ? carregarFaceDemo(f) : carregarFaceDrive(f))));
+  const agora = new Date().toISOString();
+  res.forEach((r, i) => {
+    const f = FACES[i], st = estado.faces[f];
+    if (r.status === "fulfilled") {
+      st.edicao = r.value.edicao; if (r.value.serie) st.serie = r.value.serie;
+      st.erro = null; st.sync = agora; st.arquivo = r.value.arquivo;
+      gravar(`${f}:edicao`, st.edicao); gravar(`${f}:serie`, st.serie); gravar(`${f}:sync`, agora);
+    } else st.erro = r.reason?.message || String(r.reason);
+  });
+  // Inventário e histórico em nuvem: em paralelo com o registro; falha aqui não afeta as faces.
+  const extras = [atualizarNuvem().catch((e) => { estado.erroInventario = e.message; })];
+  if (!DEMO && res.some((r) => r.status === "fulfilled")) {
+    gravar("logado", agora);
+    extras.push(...FACES.map((f) => sincronizarRegistro(f)), ...Object.keys(CONFIGS).map((k) => sincronizarConfig(k)));
+  }
+  await Promise.allSettled(extras);
+  return res;
+}
+
+// ---------- Registro de decisões (um arquivo por face, criado pelo app: escopo drive.file) ----------
+export function mesclar(local, remoto) {
+  const out = {}; let mudouLocal = false, mudouRemoto = false;
+  for (const ed of new Set([...Object.keys(local), ...Object.keys(remoto)])) {
+    const a = local[ed] || {}, b = remoto[ed] || {}; out[ed] = {};
+    for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      const x = a[id], y = b[id];
+      if (!y || (x && x.em > y.em)) { out[ed][id] = x; if (!y || x.em !== y.em) mudouRemoto = true; }
+      else { out[ed][id] = y; if (!x || x.em !== y.em) mudouLocal = true; }
+    }
+  }
+  return { mesclado: out, mudouLocal, mudouRemoto };
+}
+async function sincronizarRegistro(face) {
+  const fc = CFG.faces[face];
+  if (DEMO || !configurada(fc) || !fc.registro) return;
+  let id = ler(`${face}:registroId`);
+  if (!id) { const [f] = await listar(`${naPasta(fc.pasta)} and name = '${fc.registro}'`, "modifiedTime desc"); if (f) { id = f.id; gravar(`${face}:registroId`, id); } }
+  let remoto = {};
+  if (id) { try { remoto = JSON.parse(await baixar(id)).edicoes || {}; } catch { remoto = {}; } }
+  const { mesclado, mudouRemoto } = mesclar(estado.registro[face], remoto);
+  estado.registro[face] = mesclado; gravar(`${face}:registro`, mesclado);
+  if (!mudouRemoto && id) return;
+  const corpo = JSON.stringify({ schema: 1, face, atualizado_em: new Date().toISOString(), edicoes: mesclado }, null, 1);
+  if (id) {
+    await drive(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: corpo });
+  } else {
+    const fd = new FormData();
+    fd.append("metadata", new Blob([JSON.stringify({ name: fc.registro, parents: [fc.pasta], mimeType: "application/json" })], { type: "application/json" }));
+    fd.append("file", new Blob([corpo], { type: "application/json" }));
+    const r = await drive("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", { method: "POST", body: fd });
+    gravar(`${face}:registroId`, (await r.json()).id);
+  }
+}
+const timers = {};
+/** Grava uma resposta: no aparelho na hora, no Drive em seguida (debounce). */
+export function responder(face, edicao, id, campo, valor) {
+  const reg = (estado.registro[face][edicao] ||= {});
+  reg[id] = { ...(reg[id] || {}), [campo]: valor, em: new Date().toISOString() };
+  gravar(`${face}:registro`, estado.registro[face]);
+  emit("registro");
+  if (DEMO) return emit("status", { txt: "Salvo neste aparelho (demo)" });
+  if (!estado.token || Date.now() > estado.tokenExp - 60000) return emit("status", { txt: "Salvo no aparelho · sincroniza ao atualizar" });
+  clearTimeout(timers[face]);
+  emit("status", { txt: "Salvando no Drive…" });
+  timers[face] = setTimeout(async () => {
+    try { await sincronizarRegistro(face); emit("status", { txt: "Salvo no Drive" }); }
+    catch (e) { emit("status", { txt: "Salvo no aparelho · " + e.message, erro: true }); }
+  }, 900);
+}
+// ---------- Configurações suas na nuvem (metas do cartão, premissas de alocação) ----------
+// JSON pequeno criado pelo app na pasta de relatórios da face. O Cowork lê para basear as recomendações.
+// Conflito entre aparelhos: vence o "atualizado_em" mais recente (o arquivo inteiro).
+export const CONFIGS = {
+  metas: { arquivo: "metas_cartao.json", face: "cartao" },
+  premissas: { arquivo: "premissas.json", face: "investimentos" },
+};
+async function sincronizarConfig(chave) {
+  const c = CONFIGS[chave], fc = CFG.faces[c.face];
+  if (DEMO || !configurada(fc)) return;
+  let id = ler(`config:${chave}:id`);
+  if (!id) { const [f] = await listar(`${naPasta(fc.pasta)} and name = '${c.arquivo}'`, "modifiedTime desc"); if (f) { id = f.id; gravar(`config:${chave}:id`, id); } }
+  let remoto = null;
+  if (id) { try { remoto = JSON.parse(await baixar(id)); } catch { remoto = null; } }
+  const local = estado.config[chave];
+  if (remoto && (!local || String(remoto.atualizado_em) > String(local.atualizado_em))) {
+    estado.config[chave] = remoto; gravar(`config:${chave}`, remoto); emit("config", chave); return;
+  }
+  if (!local || (remoto && remoto.atualizado_em === local.atualizado_em)) return;
+  const corpo = JSON.stringify(local, null, 1);
+  if (id) {
+    await drive(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: corpo });
+  } else {
+    const fd = new FormData();
+    fd.append("metadata", new Blob([JSON.stringify({ name: c.arquivo, parents: [fc.pasta], mimeType: "application/json" })], { type: "application/json" }));
+    fd.append("file", new Blob([corpo], { type: "application/json" }));
+    const r = await drive("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", { method: "POST", body: fd });
+    gravar(`config:${chave}:id`, (await r.json()).id);
+  }
+}
+/** Salva no aparelho na hora e no Drive em seguida (debounce). */
+export function salvarConfig(chave, dados, msg = "Salvo") {
+  const v = { ...dados, schema: 1, atualizado_em: new Date().toISOString() };
+  estado.config[chave] = v; gravar(`config:${chave}`, v); emit("config", chave);
+  if (DEMO) return emit("status", { txt: `${msg} neste aparelho (demo)` });
+  if (!estado.token || Date.now() > estado.tokenExp - 60000) return emit("status", { txt: `${msg} no aparelho · sincroniza ao atualizar` });
+  clearTimeout(timers["config:" + chave]);
+  timers["config:" + chave] = setTimeout(async () => {
+    try { await sincronizarConfig(chave); emit("status", { txt: `${msg} no Drive` }); }
+    catch (e) { emit("status", { txt: `${msg} no aparelho · ${e.message}`, erro: true }); }
+  }, 900);
+}
+
+export function pendencias(face) {
+  const e = estado.faces[face].edicao; if (!e) return 0;
+  const r = estado.registro[face][e.edicao] || {};
+  return (e.registro || []).filter((i) => !r[i.id]?.valor).length;
+}
+export const totalPendencias = () => FACES.reduce((s, f) => s + pendencias(f), 0);
+
+// ---------- Frescor: quantas edições faltam em relação ao ciclo ----------
+/** Cartão: fatura do mês M fecha dia `fechamento` e o report sai dia `report`. Investimentos: report do mês M-1 sai dia `report`. */
+export function edicaoEsperada(face, hoje = new Date()) {
+  const c = CFG.ciclo[face];
+  const am = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}`;
+  const passou = hoje.getDate() >= c.report;
+  return face === "cartao" ? (passou ? am : somaMeses(am, -1)) : somaMeses(am, passou ? -1 : -2);
+}
+export function atraso(face) {
+  const e = estado.faces[face].edicao; if (!e) return null;
+  return Math.max(0, difMeses(e.edicao, edicaoEsperada(face)));
+}
+
+// ---------- Sheet (detalhe modal no padrão iOS) ----------
+export function abrirSheet(titulo, html, aoAbrir) {
+  const veu = document.createElement("div"); veu.className = "veu";
+  const sh = document.createElement("section"); sh.className = "sheet"; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-label", titulo);
+  sh.innerHTML = `<div class="pega"></div><div class="sheet-cab"><h2>${esc(titulo)}</h2><button class="fechar" aria-label="Fechar">${ICONE.fechar}</button></div>${html}`;
+  document.body.append(veu, sh);
+  const fechar = () => { veu.classList.remove("aberto"); sh.classList.remove("aberto"); setTimeout(() => { veu.remove(); sh.remove(); }, 300); document.removeEventListener("keydown", esc_); };
+  const esc_ = (ev) => { if (ev.key === "Escape") fechar(); };
+  veu.addEventListener("click", fechar); $(".fechar", sh).addEventListener("click", fechar);
+  document.addEventListener("keydown", esc_);
+  // arrastar para baixo fecha
+  let y0 = null;
+  sh.addEventListener("touchstart", (ev) => { if (sh.scrollTop <= 0) y0 = ev.touches[0].clientY; }, { passive: true });
+  sh.addEventListener("touchend", (ev) => { if (y0 != null && ev.changedTouches[0].clientY - y0 > 90) fechar(); y0 = null; });
+  requestAnimationFrame(() => { veu.classList.add("aberto"); sh.classList.add("aberto"); aoAbrir?.(sh); });
+  return fechar;
+}

@@ -1,0 +1,158 @@
+/* =====================================================================
+   Tokens · design system do app Finanças
+   Base: Apple Human Interface Guidelines (cores semânticas do iOS,
+   escala Dynamic Type, materiais, grid de 4 pt, alvos de 44 pt).
+   Valores de cor = system colors do iOS, claro e escuro.
+   Ver docs/DESIGN.md para o racional de cada decisão.
+   ===================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* ---------- Tipografia ----------
+     SF Pro não pode ser distribuída fora de plataformas Apple; no Android a pilha cai em
+     Roboto/system-ui, mantendo a escala, os pesos e os números tabulares do iOS. */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Inter", system-ui, "Roboto", "Segoe UI", sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", "Inter", system-ui, "Roboto", sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, "Roboto", sans-serif;
+
+  /* Escala Dynamic Type (tamanho padrão "Large"): tamanho / entrelinha */
+  --t-large-title: 600 34px/41px var(--font-display);
+  --t-title1:      600 28px/34px var(--font-display);
+  --t-title2:      600 22px/28px var(--font-display);
+  --t-title3:      600 20px/25px var(--font-display);
+  --t-headline:    600 17px/22px var(--font);
+  --t-body:        400 17px/22px var(--font);
+  --t-callout:     400 16px/21px var(--font);
+  --t-subhead:     400 15px/20px var(--font);
+  --t-footnote:    400 13px/18px var(--font);
+  --t-caption1:    400 12px/16px var(--font);
+  --t-caption2:    400 11px/13px var(--font);
+  --t-hero:        600 40px/46px var(--font-rounded);   /* número herói (Wallet / Health) */
+  --t-metric:      600 22px/28px var(--font-rounded);   /* métricas de apoio */
+
+  /* ---------- Espaço (grid de 4 pt) ---------- */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px;
+  --margem: 16px;              /* layout margin do iPhone */
+  --toque: 44px;               /* alvo mínimo de toque (HIG) */
+
+  /* ---------- Raios (contínuos no iOS; aqui aproximados) ---------- */
+  /* Escala única 8 / 12 / 18 / 24 + pílula. Raios concêntricos: filho = pai - padding. */
+  --r-sm: 8px;      /* controles (segmented), chips quadrados */
+  --r-cell: 12px;   /* lista inset grouped, mini tiles */
+  --r-card: 18px;   /* cards e tiles */
+  --r-xl: 24px;     /* sheet */
+  --r-ctrl: 8px;    /* segmented control (botão interno = 6) */
+  --r-pill: 999px;
+
+  /* ---------- Movimento ---------- */
+  --ease: cubic-bezier(.2, .8, .2, 1);      /* aproximação do spring padrão */
+  --dur: 280ms;
+
+  /* ---------- Cores: claro ---------- */
+  --bg:            #F2F2F7;   /* systemGroupedBackground */
+  --bg-2:          #FFFFFF;   /* secondarySystemGroupedBackground (cards, células) */
+  --bg-3:          #F2F2F7;   /* tertiarySystemGroupedBackground */
+  --label:         #000000;
+  --label-2:       rgba(60, 60, 67, .60);
+  --label-3:       rgba(60, 60, 67, .30);
+  --label-4:       rgba(60, 60, 67, .18);
+  --separator:     rgba(60, 60, 67, .29);
+  --fill:          rgba(120, 120, 128, .20);
+  --fill-2:        rgba(120, 120, 128, .16);
+  --fill-3:        rgba(118, 118, 128, .12);
+  --material:      rgba(249, 249, 249, .78);   /* barras (chrome material) */
+  --tile:          #1D1D1F;   /* tile escuro: único contraste forte, igual nos dois temas */
+  --tile-2:        #2A2A2C;
+  --tile-ink:      #F5F5F7;
+  --tile-ink-2:    #A1A1A6;
+  --tint-soft:     rgba(0, 122, 255, .10);
+  --warn-soft:     rgba(255, 149, 0, .12);
+  --bom-soft:      rgba(52, 199, 89, .14);
+  --ruim-soft:     rgba(255, 59, 48, .10);
+  --glass:         rgba(255, 255, 255, .62);
+  --glass-borda:   rgba(255, 255, 255, .7);
+  --sombra:        0 8px 30px rgba(0, 0, 0, .10), 0 1px 2px rgba(0, 0, 0, .06);
+
+  --blue:   #007AFF;
+  --green:  #34C759;
+  --red:    #FF3B30;
+  --orange: #FF9500;
+  --yellow: #FFCC00;
+  --teal:   #30B0C7;
+  --indigo: #5856D6;
+  --purple: #AF52DE;
+  --gray:   #8E8E93;
+  /* Variante de texto com contraste AA sobre branco (accessible colors do iOS) */
+  --green-ink:  #248A3D;
+  --red-ink:    #D70015;
+  --orange-ink: #C93400;
+
+  /* ---------- Papéis ---------- */
+  --tint: var(--blue);                 /* cor de ação do app */
+  --face-cartao: var(--indigo);        /* identidade da face Cartão (só ícone e acento) */
+  --face-invest: var(--teal);          /* identidade da face Investimentos */
+  --bom: var(--green);   --bom-ink: var(--green-ink);
+  --ruim: var(--red);    --ruim-ink: var(--red-ink);
+  --alerta: var(--orange); --alerta-ink: var(--orange-ink);
+
+  /* Séries de gráfico: ordem fixa, nunca reciclada. Validadas (validate_palette.js):
+     faixa de luminosidade, croma, separação para daltonismo (CVD) e contraste, claro e escuro.
+     Benchmarks sempre tracejados: Ibovespa em neutro (isento de croma por desenho), CDI em roxo. */
+  --serie-1: #0071E3;          /* principal: consolidado / consumo novo */
+  --serie-2: #D96C00;          /* ações */
+  --serie-3: #1E9FB5;          /* renda fixa */
+  --serie-4: #A855D9;          /* CDI (tracejado) */
+  --serie-bench-1: #8E8E93;    /* Ibovespa (tracejado, neutro) */
+  --serie-neutra: rgba(120, 120, 128, .38);  /* parte rígida / comprometida */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:            #000000;
+    --bg-2:          #1C1C1E;
+    --bg-3:          #2C2C2E;
+    --label:         #FFFFFF;
+    --label-2:       rgba(235, 235, 245, .60);
+    --label-3:       rgba(235, 235, 245, .30);
+    --label-4:       rgba(235, 235, 245, .16);
+    --separator:     rgba(84, 84, 88, .65);
+    --fill:          rgba(120, 120, 128, .36);
+    --fill-2:        rgba(120, 120, 128, .32);
+    --fill-3:        rgba(118, 118, 128, .24);
+    --material:      rgba(30, 30, 30, .72);
+    --tile:          #1C1C1E;
+    --tile-2:        #2C2C2E;
+    --tint-soft:     rgba(10, 132, 255, .18);
+    --warn-soft:     rgba(255, 159, 10, .16);
+    --bom-soft:      rgba(48, 209, 88, .16);
+    --ruim-soft:     rgba(255, 69, 58, .16);
+    --glass:         rgba(44, 44, 46, .55);
+    --glass-borda:   rgba(255, 255, 255, .10);
+    --sombra:        0 8px 30px rgba(0, 0, 0, .5), 0 0 0 .5px rgba(255, 255, 255, .06);
+
+    --blue:   #0A84FF;
+    --green:  #30D158;
+    --red:    #FF453A;
+    --orange: #FF9F0A;
+    --yellow: #FFD60A;
+    --teal:   #40CBE0;
+    --indigo: #5E5CE6;
+    --purple: #BF5AF2;
+    --gray:   #8E8E93;
+    --green-ink:  #30D158;
+    --red-ink:    #FF6961;
+    --orange-ink: #FFB340;
+
+    --serie-1: #0A84FF;
+    --serie-2: #D17200;
+    --serie-3: #14A3B8;
+    --serie-4: #B76BF0;
+    --serie-bench-1: #98989D;
+    --serie-neutra: rgba(120, 120, 128, .5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur: 0ms; }
+}

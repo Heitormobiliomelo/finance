@@ -1,0 +1,300 @@
+// Agora: o painel que responde em 5 segundos "o que faço agora, por quê e o que vem depois".
+// Estrutura da skill guia-visual-apple (tile escuro + brief 2x2 + anel) com a densidade do benchmark
+// "Placar do Time": cards com seletor interno, alertas com "Ver", faixa da semana.
+// v0.4 (menos carga): título do tile é a própria ação; dois indicadores acionáveis; alertas top 3;
+// sobe e desce saiu daqui (foi para as faces).
+import { $, esc, brl, brlD, brlK, pct, pp, cls, clsGasto, n1, mesCurto, mesLongo, somaMeses, ICONE, estado, totalPendencias, pendencias, atraso, CFG, edicaoEsperada, FACES } from "./core.js";
+import { sparkline, barras, kEixo } from "./charts.js";
+import { chips, segCard, ligar, anel, brief, semana, alerta } from "./ui.js";
+import { faixa } from "./investimentos.js";
+import { projecaoPlano, metaDe, proximoMes } from "./cartao.js";
+import { situacao, estadoPluggy } from "./dados.js";
+
+// Seleções dentro da página (não mudam de tela).
+const sel = { cartao: "mes", invest: "mes", alertas: "todos", alertasTodos: false, integ: "valor" };
+
+export function renderResumo(el, ir) {
+  const hoje = new Date();
+  const data = hoje.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+  const c = estado.faces.cartao, i = estado.faces.investimentos;
+  const ms = marcos(hoje);
+
+  el.innerHTML = `
+    <h1 class="large-title">Agora</h1>
+    <p class="large-sub">${esc(data.charAt(0).toUpperCase() + data.slice(1))}</p>
+
+    ${painelAgora(c, i, ms)}
+
+    <div class="card" style="margin-top:12px">
+      ${semana(hoje, ms)}
+      <div class="lista" style="margin-top:8px;background:transparent">${ms.slice(0, 2).map((m) => `<div class="cel" style="padding-left:4px;padding-right:4px"><div class="principal"><div class="t">${esc(m.t)}</div><div class="d">${esc(m.d)}</div></div><div class="direita num" style="color:var(--label-2)">${esc(m.quando)}</div></div>`).join("")}</div>
+    </div>
+
+    <section class="secao"><div class="secao-cab"><h2>Visão geral</h2></div>
+      ${cardCartao(c)}
+      ${cardInvest(i)}
+      <div class="bento">${miniCards(c, i)}</div>
+    </section>
+
+    ${secaoAlertas(c, i)}
+    ${secaoIntegrada(c, i)}`;
+
+  el.querySelectorAll("[data-ir]").forEach((b) => b.addEventListener("click", (ev) => { ev.stopPropagation(); ir(b.dataset.ir, b.dataset.sub || null); }));
+  const re = () => renderResumo(el, ir);
+  ligar(el, "sel-cartao", (k) => { sel.cartao = k; re(); });
+  ligar(el, "sel-invest", (k) => { sel.invest = k; re(); });
+  ligar(el, "sel-alertas", (k) => { sel.alertas = k; sel.alertasTodos = false; re(); });
+  ligar(el, "sel-integ", (k) => { sel.integ = k; re(); });
+  $("#alertas-mais", el)?.addEventListener("click", () => { sel.alertasTodos = !sel.alertasTodos; re(); });
+  desenharIntegrada(el, c, i);
+}
+
+// ---------- Painel "Agora" (tile escuro) ----------
+const PRIORIDADE = { VENDER: 0, COMPRAR: 0, DECIDIR: 1, CLASSIFICAR: 2, INFORMAR: 3, RESPONDER: 3, MANTER: 4 };
+function proximaDecisao() {
+  const fila = [];
+  for (const f of FACES) {
+    const e = estado.faces[f].edicao; if (!e) continue;
+    const r = estado.registro[f][e.edicao] || {};
+    (e.registro || []).forEach((it, idx) => { if (!r[it.id]?.valor) fila.push({ f, e, it, p: (PRIORIDADE[it.ordem] ?? 5) * 100 + idx }); });
+  }
+  return fila.sort((a, b) => a.p - b.p)[0] || null;
+}
+
+/** Título curto = a ação. O "o que fazer" diz o gesto concreto, não repete o título. */
+function acaoDe(it) {
+  const o = it.ordem;
+  if (o === "VENDER" || o === "COMPRAR") return { titulo: `${o === "VENDER" ? "Vender" : "Comprar"} ${it.item}`, fazer: `Executar na corretora${it.referencia ? ` (posição ${esc(it.referencia)})` : ""} e registrar aqui.` };
+  if (o === "CLASSIFICAR") return { titulo: `Classificar ${it.item}`, fazer: `Escolher a categoria certa${it.referencia ? ` para ${esc(it.referencia)}` : ""}.` };
+  if (o === "DECIDIR") return { titulo: it.item, fazer: `Definir e registrar${it.referencia ? ` (referência ${esc(it.referencia)})` : ""}.` };
+  return { titulo: it.item, fazer: `Responder${it.referencia ? ` (${esc(it.referencia)})` : ""}.` };
+}
+
+function painelAgora(c, i, ms) {
+  const total = FACES.reduce((s, f) => s + (estado.faces[f].edicao?.registro?.length || 0), 0);
+  const pend = totalPendencias();
+  const prox = proximaDecisao();
+  // O objetivo e o próximo passo acompanham a face da decisão.
+  const e = c.edicao;
+  const objCartao = e ? `Fatura de ${mesCurto(proximoMes(e))} até ${brl(metaDe(e, proximoMes(e)))}. A última fechou em ${brl(e.fatura.atual)}.` : "Meta do cartão indisponível.";
+  const cons = (i.edicao?.cards || []).find((x) => x.id === "consolidado");
+  const objInvest = cons ? `Consolidado acima do ${cons.benchmark_nome}: ${pct(cons.carteira_pct, 1)} vs ${pct(cons.benchmark_pct, 1)} em ${cons.janela}.` : objCartao;
+  const rep = (f) => ms.find((m) => m.face === f && m.report);
+  if (!prox) {
+    const m0 = ms[0];
+    return `<div class="tile-escuro">
+      <div class="agora-cab"><div><div class="eyebrow">Em dia</div><h2>Nada pendente</h2></div>${anel(1, { tam: 52, rotulo: "Decisões respondidas" })}</div>
+      ${brief({ fazer: "Acompanhar a fatura aberta.", porque: "Todas as decisões pedidas pelos reports foram respondidas.", objetivo: esc(objCartao), proximo: m0 ? `${esc(m0.t)}, ${esc(m0.quando)}.` : "Sem marcos próximos." })}
+    </div>`;
+  }
+  const a = acaoDe(prox.it), r = rep(prox.f);
+  const b = {
+    fazer: a.fazer,
+    porque: esc(prox.it.racional || "O report pediu esta resposta para a próxima edição."),
+    objetivo: esc(prox.f === "investimentos" ? objInvest : objCartao),
+    proximo: r ? `${esc(r.t)} em ${esc(r.quando)} ${prox.f === "investimentos" ? "confere a execução na B3" : "aplica a classificação"}.` : "O próximo report reconcilia a resposta.",
+  };
+  return `<div class="tile-escuro">
+    <div class="agora-cab">
+      <div><div class="eyebrow">Prioridade · ${prox.f === "cartao" ? "Cartão" : "Investimentos"}</div>
+        <h2>${esc(a.titulo)}</h2></div>
+      ${anel(total ? (total - pend) / total : 1, { tam: 52, rotulo: "Decisões respondidas", texto: `${total - pend}/${total}` })}
+    </div>
+    ${brief(b)}
+    <button class="btn-acao" data-ir="decisoes" data-sub="${prox.f}:${esc(prox.it.id)}">Responder</button>
+  </div>`;
+}
+
+// ---------- Cards por face, com seletor interno ----------
+function cardCartao(st) {
+  const e = st.edicao;
+  if (!e) return cardVazio("cartao", "Cartão", st.erro);
+  const f = e.fatura, meta = metaDe(e, e.edicao);
+  const fech = (e.serie || []).filter((s) => s.status === "fechado").slice(-12);
+  const valor = sel.cartao === "mes" ? f.atual : f.media_12m;
+  const gap = valor - meta, escala = Math.max(valor, meta) * 1.08;
+  const acima = fech.filter((s) => s.fatura > metaDe(e, s.mes)).length;
+  return `<div class="card" style="margin-top:0">
+    <div class="card-cab"><h3><span class="icone-face cartao">${ICONE.cartao}</span>Cartão</h3>${segCard("sel-cartao", [["mes", mesCurto(e.edicao)], ["12m", "12m"]], sel.cartao)}</div>
+    <button class="mini" data-ir="cartao" data-sub="${sel.cartao === "mes" ? "mes" : "orcamento"}" aria-label="Abrir Cartão">
+      <div class="tile-corpo" style="margin-top:0">
+        <div><div class="rotulo">${sel.cartao === "mes" ? "Fatura fechada" : "Média de 12 meses"}</div>
+          <div class="valor num" style="font:600 28px/34px var(--font-rounded)">${brl(valor)}</div>
+          <div class="linha num"><span class="${clsGasto(gap)}">${brlD(gap)}</span> vs meta de ${brlK(meta)}${sel.cartao === "12m" ? ` · ${acima} de ${fech.length} acima` : ""}</div></div>
+        ${sparkline(fech.map((s) => s.fatura), { ref: meta, cor: "var(--face-cartao)" })}
+      </div>
+      <div class="meter" style="margin-top:12px"><div class="trilho"><div class="enche ${gap > 0 ? "acima" : "dentro"}" style="width:${(valor / escala) * 100}%"></div><div class="marca" style="left:${(meta / escala) * 100}%"></div></div></div>
+    </button>
+    ${aviso("cartao")}
+  </div>`;
+}
+
+function cardInvest(st) {
+  const e = st.edicao;
+  if (!e) return cardVazio("investimentos", "Investimentos", st.erro);
+  const p = e.patrimonio || {};
+  const cons = (e.cards || []).find((x) => x.id === "consolidado");
+  let acc = 1;
+  const twr = [0, ...(st.serie || []).slice(-12).filter((r) => r.r_consolidado != null).map((r) => ((acc *= 1 + r.r_consolidado) - 1) * 100)];
+  const varP = p.atual != null && p.anterior != null ? p.atual - p.anterior : null;
+  const gap = cons && cons.carteira_pct != null && cons.benchmark_pct != null ? cons.carteira_pct - cons.benchmark_pct : null;
+  const corpo = sel.invest === "mes"
+    ? `<div class="rotulo">Patrimônio B3</div><div class="valor num" style="font:600 28px/34px var(--font-rounded)">${brl(p.atual)}</div>
+       <div class="linha num">${varP != null ? `<span class="${cls(varP)}">${brlD(varP)}</span> · ` : ""}TWR <span class="${cls(p.twr_mes_pct)}">${pct(p.twr_mes_pct)}</span></div>`
+    : `<div class="rotulo">Consolidado vs ${esc(cons?.benchmark_nome || "CDI")} · ${esc(cons?.janela || "12m")}</div><div class="valor num" style="font:600 28px/34px var(--font-rounded)">${pct(cons?.carteira_pct, 1)}</div>
+       <div class="linha num"><span class="${cls(gap)}">${pp(gap)}</span> vs ${pct(cons?.benchmark_pct, 1)}</div>`;
+  return `<div class="card">
+    <div class="card-cab"><h3><span class="icone-face invest">${ICONE.invest}</span>Investimentos</h3>${segCard("sel-invest", [["mes", mesCurto(e.edicao)], ["12m", "12m"]], sel.invest)}</div>
+    <button class="mini" data-ir="investimentos" data-sub="visao" aria-label="Abrir Investimentos">
+      <div class="tile-corpo" style="margin-top:0"><div>${corpo}</div>${sparkline(twr, { ref: 0, cor: "var(--face-invest)" })}</div>
+    </button>
+    ${aviso("investimentos")}
+  </div>`;
+}
+
+function miniCards(c, i) {
+  // Só indicadores que levam a uma ação: quanto dezembro fecha com o plano atual e quanto as parcelas liberam.
+  const out = [];
+  const ec = c.edicao;
+  if (ec) {
+    const pr = projecaoPlano(ec), gap = pr.total - pr.meta;
+    out.push(mini("cartao", "simular", `${mesLongo(pr.mes).split(" ")[0].replace(/^./, (x) => x.toUpperCase())} projetado`, brl(pr.total), `${gap > 0 ? brl(gap) + " acima" : brl(-gap) + " abaixo"} da meta de ${brlK(pr.meta)}${pr.ajustado ? " · seu plano" : " · na média"}`, gap > 0 ? "neg" : "pos"));
+    const fut = ec.parcelas_futuras || [];
+    const jan = fut.filter((p) => p.mes > ec.edicao && p.mes <= ec.meta.prazo);
+    const pico = jan.reduce((a, p) => (!a || p.valor > a.valor ? p : a), null), fim = fut.find((p) => p.mes === ec.meta.prazo);
+    const proxFat = fut.find((p) => p.mes > ec.edicao);
+    if (proxFat) out.push(mini("cartao", "parcelas", `Livre em ${mesCurto(proxFat.mes)}`, brl(Math.max(0, metaDe(ec, proxFat.mes) - proxFat.valor)), `para gasto novo; ${brl(proxFat.valor)} já contratados`, "pos"));
+    else if (pico && fim) out.push(mini("cartao", "parcelas", `Libera até ${mesCurto(ec.meta.prazo)}`, brl(pico.valor - fim.valor), "por mês, se não virar consumo"));
+  }
+  return out.join("");
+}
+const mini = (ir, sub, rot, v, linha, c = "") => `<button class="card mini" data-ir="${ir}" data-sub="${sub}">
+  <div class="rotulo">${esc(rot)}</div><div class="valor num ${c}">${v}</div><div class="linha">${esc(linha)}</div></button>`;
+
+function cardVazio(face, nome, erro) {
+  return `<div class="card"><div class="card-cab"><h3><span class="icone-face ${face === "cartao" ? "cartao" : "invest"}">${face === "cartao" ? ICONE.cartao : ICONE.invest}</span>${nome}</h3></div>
+    <div class="linha" style="font:var(--t-subhead);color:var(--label-2)">${erro ? esc(erro) : "Sem edição carregada. Toque em atualizar."}</div></div>`;
+}
+
+/** Aviso de dados defasados no card da face (substitui o alerta "info" da lista). */
+function aviso(face) {
+  const a = atraso(face), e = estado.faces[face].edicao;
+  if (!a || !e) return "";
+  return `<div style="margin-top:10px"><span class="chip warn">Dados até ${mesCurto(e.edicao)} · ${a} ${a === 1 ? "mês" : "meses"} de atraso</span></div>`;
+}
+
+// ---------- Alertas (com filtro por face e botão "Ver") ----------
+const PESO = { crit: 0, warn: 1, info: 2 };
+function alertas(c, i) {
+  const out = [];
+  const ec = c.edicao, ei = i.edicao;
+  if (ec) {
+    (ec.categorias || []).filter((k) => k.teto && k.media_12m > k.teto).sort((a, b) => b.media_12m / b.teto - a.media_12m / a.teto).slice(0, 3)
+      .forEach((k) => out.push({ face: "cartao", nivel: k.media_12m > 2 * k.teto ? "crit" : "warn", t: `${esc(k.nome)} ${n1(k.media_12m / k.teto)}x o teto`, d: `média 12m ${brl(k.media_12m)} · teto ${brl(k.teto)} · excesso ${brl(k.media_12m - k.teto)}/mês`, ir: "cartao", sub: "simular" }));
+    const div = (ec.natureza || []).find((n) => n.id === "diversos");
+    if (div && div.valor / ec.fatura.atual > 0.05) out.push({ face: "cartao", nivel: "warn", t: `Diversos em ${Math.round((div.valor / ec.fatura.atual) * 100)}% da fatura`, d: `teto de 5% · ${pendencias("cartao")} itens para classificar`, ir: "decisoes", sub: "cartao" });
+  }
+  if (ei) {
+    (ei.efetividade?.itens || []).filter((k) => /NÃO|NAO/.test(k.status)).forEach((k) => out.push({ face: "investimentos", nivel: "crit", t: `${esc(k.papel)} não executado`, d: esc(k.recomendado), ir: "investimentos", sub: "acoes" }));
+    (ei.cards || []).filter((k) => k.carteira_pct != null && k.benchmark_pct != null && k.carteira_pct < k.benchmark_pct)
+      .forEach((k) => out.push({ face: "investimentos", nivel: "warn", t: `${esc(k.rotulo)} ${pp(k.carteira_pct - k.benchmark_pct)}`, d: `vs ${esc(k.benchmark_nome)} · ${esc(k.janela)}`, ir: "investimentos", sub: "visao" }));
+    (ei.alocacao_rf || []).forEach((a) => {
+      const f = faixa(a.alvo); if (!f || f.min == null) return;
+      if (a.pct_rf > f.max || a.pct_rf < f.min) out.push({ face: "investimentos", nivel: "warn", t: `${esc(a.indexador)} ${a.pct_rf > f.max ? "acima" : "abaixo"} do alvo`, d: `${n1(a.pct_rf)}% da RF · alvo ${esc(a.alvo)}`, ir: "investimentos", sub: "rf" });
+    });
+  }
+  // Entradas na nuvem: falta de arquivo obrigatório ou relatório atrás da última entrada.
+  if (estado.inventario) {
+    CFG.fontes.filter((f) => f.obrigatoria).forEach((f) => {
+      const s = situacao(f), face = f.face;
+      if (s.atraso > 0) out.push({ face, nivel: "crit", t: `Falta ${esc(f.nome.toLowerCase())} de ${mesCurto(somaMeses(s.ultimo, 1))}`, d: `${esc(f.origem)} · prazo já passou; toque para ver onde baixar`, ir: "dados" });
+      const ed = estado.faces[face].edicao?.edicao;
+      if (s.ultimo && ed && s.ultimo > ed) out.push({ face, nivel: "warn", t: `${mesCurto(s.ultimo)} na nuvem, relatório em ${mesCurto(ed)}`, d: `o ${face === "cartao" ? "report do dia " + CFG.ciclo.cartao.report : "report do dia " + CFG.ciclo.investimentos.report} gera o relatório novo`, ir: "dados" });
+    });
+  }
+  // Open Finance: erro, parada ou consentimento perto de vencer.
+  const ep = estadoPluggy();
+  if (ep.status === "erro") out.push({ face: "cartao", nivel: "warn", t: "Open Finance com erro", d: esc(ep.p.erros.map((e) => e.item).join(", ")) + " · as outras conexões seguiram", ir: "dados" });
+  if (ep.status === "parada") out.push({ face: "cartao", nivel: "warn", t: `Open Finance parado há ${Math.round(ep.dias)} dias`, d: "a autorização do Google vence a cada 7 dias: rode configurar_pluggy.ps1 -Renovar no computador", ir: "dados" });
+  if (ep.diasVence != null && ep.diasVence < 30) out.push({ face: "cartao", nivel: ep.diasVence < 7 ? "crit" : "warn", t: `Consentimento do Open Finance vence em ${Math.max(0, Math.round(ep.diasVence))} dias`, d: "renove no Meu Pluggy", ir: "dados" });
+  return out.sort((a, b) => PESO[a.nivel] - PESO[b.nivel]);
+}
+function secaoAlertas(c, i) {
+  const todos = alertas(c, i);
+  if (!todos.length) return "";
+  const n = (f) => todos.filter((a) => a.face === f).length;
+  const lista = todos.filter((a) => sel.alertas === "todos" || a.face === sel.alertas);
+  const vis = sel.alertasTodos ? lista : lista.slice(0, 3);
+  return `<section class="secao">
+    <div class="secao-cab"><h2>Alertas</h2><span class="acessorio">mais graves primeiro</span></div>
+    ${chips("sel-alertas", [{ k: "todos", rot: "Todos", n: todos.length }, { k: "cartao", rot: "Cartão", n: n("cartao") }, { k: "investimentos", rot: "Investimentos", n: n("investimentos") }], sel.alertas)}
+    <div class="lista">${vis.map(alerta).join("") || `<div class="cel"><div class="principal"><div class="t">Nada aqui</div></div></div>`}
+      ${lista.length > 3 ? `<button class="mais-btn" id="alertas-mais">${sel.alertasTodos ? "Mostrar menos" : `Mostrar todos (${lista.length})`}</button>` : ""}</div>
+  </section>`;
+}
+
+// ---------- Cartão × carteira ----------
+function cruzar(c, i) {
+  if (!c.edicao || !i.serie?.length) return null;
+  const fat = Object.fromEntries((c.edicao.serie || []).filter((s) => s.status === "fechado").map((s) => [s.mes, s.fatura]));
+  const rows = i.serie.filter((r) => fat[r.mes] != null && r.rendimento_brl != null).slice(-12);
+  if (rows.length < 3) return null;
+  const meses = rows.map((r) => ({ mes: r.mes, fatura: fat[r.mes], rend: r.rendimento_brl, fluxo: r.fluxo_brl }));
+  const soma = (k) => meses.reduce((s, m) => s + (m[k] || 0), 0);
+  return { meses, fatMed: soma("fatura") / meses.length, rendMed: soma("rend") / meses.length, cobertura: soma("rend") / soma("fatura"), fluxo: soma("fluxo") };
+}
+
+function secaoIntegrada(c, i) {
+  const x = cruzar(c, i);
+  if (!x) return "";
+  return `<section class="secao">
+    <div class="secao-cab"><h2>Cartão × carteira</h2>${segCard("sel-integ", [["valor", "R$"], ["pct", "%"]], sel.integ)}</div>
+    <div class="card">
+      <div class="eyebrow">Quanto o rendimento cobre</div>
+      <div class="insight num" style="margin-bottom:0">${Math.round(x.cobertura * 100)}% da fatura</div>
+      <div class="ponte num" style="margin-top:12px;padding-top:12px">
+        <div><span>Fatura média</span><b>${brlK(x.fatMed)}</b></div>
+        <div><span>Rendimento médio</span><b>${brlK(x.rendMed)}</b></div>
+        <div><span>${x.fluxo < 0 ? "Saídas da B3" : "Aportes na B3"}</span><b class="${x.fluxo < 0 ? "neg" : ""}">${brlK(Math.abs(x.fluxo))}</b></div>
+      </div>
+      <div class="grafico" id="g-integ"></div>
+      <div class="leitura" id="l-integ"></div>
+      <div class="legenda">${sel.integ === "valor"
+        ? `<span><i style="background:var(--face-cartao)"></i>Fatura do cartão</span><span><i style="background:var(--serie-3);border-radius:50%"></i>Rendimento da carteira</span>`
+        : `<span><i style="background:var(--serie-3)"></i>Rendimento ÷ fatura, por mês</span>`}</div>
+    </div>
+    <p class="rodape-secao">Rendimento = resultado de mercado da carteira B3, sem aportes. Fluxo da B3 = aportes menos resgates no período; resgates viram reserva ou consumo, e o app não atribui ao cartão.</p>
+  </section>`;
+}
+
+function desenharIntegrada(el, c, i) {
+  const x = cruzar(c, i), g = $("#g-integ", el);
+  if (!x || !g) return;
+  const ler = (k) => {
+    const m = x.meses[k];
+    $("#l-integ", el).innerHTML = `<div class="quando">${mesLongo(m.mes)}</div><div class="linhas num"><span>Fatura <b>${brl(m.fatura)}</b></span><span>Rendimento <b class="${cls(m.rend)}">${brlD(m.rend)}</b></span><span style="color:var(--label-2)">cobre ${m.fatura ? Math.round((m.rend / m.fatura) * 100) : 0}%</span></div>`;
+  };
+  if (sel.integ === "valor") {
+    barras(g, x.meses.map((m) => ({ rotulo: mesCurto(m.mes), estilo: "cheia", partes: [{ v: m.fatura, cor: "var(--face-cartao)" }] })), {
+      linha: { valores: x.meses.map((m) => m.rend), cor: "var(--serie-3)" }, fmtEixo: kEixo, altura: 170, aria: "Fatura do cartão e rendimento da carteira por mês", aoSelecionar: ler,
+    });
+  } else {
+    barras(g, x.meses.map((m) => ({ rotulo: mesCurto(m.mes), estilo: "cheia", partes: [{ v: (m.rend / m.fatura) * 100, cor: "var(--serie-3)" }] })), {
+      meta: x.cobertura * 100, metaRotulo: "média", fmtEixo: (v) => Math.round(v) + "%", altura: 170, aria: "Cobertura da fatura pelo rendimento, por mês", aoSelecionar: ler,
+    });
+  }
+}
+
+/** Ciclo operacional dos dois reports (config.ciclo), ordenado pela data. */
+function marcos(hoje) {
+  const C = CFG.ciclo, itens = [];
+  const base = new Date(hoje.toDateString());
+  const prox = (dia) => { const d = new Date(hoje.getFullYear(), hoje.getMonth(), dia); if (d < base) d.setMonth(d.getMonth() + 1); return d; };
+  const fmt = (d) => { const dd = Math.round((d - base) / 864e5); return dd === 0 ? "hoje" : dd === 1 ? "amanhã" : d.toLocaleDateString("pt-BR", { day: "numeric", month: "short" }).replace(".", ""); };
+  const add = (dia, t, d, face, report = false) => { const dt = prox(dia); itens.push({ dt, t, d: typeof d === "function" ? d(dt) : d, quando: fmt(dt), face, report }); };
+  add(C.cartao.fechamento, "Fatura do cartão fecha", "Exportar o CSV da fatura fechada", "cartao");
+  add(C.cartao.report, "Report do cartão", (dt) => `Fatura de ${mesCurto(edicaoEsperada("cartao", dt))}`, "cartao", true);
+  add(C.investimentos.lembrete, "Lembrete de investimentos", "Baixar o relatório consolidado da B3", "investimentos");
+  add(C.investimentos.report, "Report de investimentos", (dt) => `Fechamento de ${mesCurto(edicaoEsperada("investimentos", dt))}`, "investimentos", true);
+  return itens.sort((a, b) => a.dt - b.dt);
+}

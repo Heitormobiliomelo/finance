@@ -1,0 +1,290 @@
+// Dados: a nuvem como fonte da verdade. Para cada entrada (fatura do Nubank, relatório da B3, ...):
+// o que já está no Drive, o que falta, onde baixar e um botão para enviar. Depois, as checagens
+// que dá para fazer só com a nuvem (soma da fatura vs relatório, pagamento vs fatura anterior)
+// e as conexões diretas possíveis. Regra: pedir upload só do estritamente necessário.
+import { $, $$, esc, brl, brlD, mesCurto, mesLongo, somaMeses, difMeses, dataCurta, ICONE, CFG, DEMO, estado, abrirSheet,
+  emit, mesDoArquivo, identificarArquivo, enviarArquivo, resumirFatura, atualizarNuvem, edicaoEsperada } from "./core.js";
+import { anel, ligarIr, callout, chips, ligar } from "./ui.js";
+
+const sel = { reconc: false };
+const hoje = () => new Date();
+const amMes = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+
+/** Último mês que já deveria estar disponível para a fonte, dado o dia de hoje. */
+// Só cobra depois do prazo ("ate"); entre a abertura ("dia") e o prazo, o mês novo é "chegando".
+export function esperadoFonte(f, d = hoje()) {
+  if (!f.disponivel) return null;
+  const am = amMes(d), passou = d.getDate() > (f.disponivel.ate ?? f.disponivel.dia);
+  return f.disponivel.regra === "mesmo mês" ? (passou ? am : somaMeses(am, -1)) : somaMeses(am, passou ? -1 : -2);
+}
+/** Janela do próximo mês da fonte: abre no "dia" e vence no "ate". */
+function proximaData(f, d = hoje()) {
+  const esp = esperadoFonte(f, d); if (!esp) return null;
+  const prox = somaMeses(esp, 1), [a, m] = prox.split("-").map(Number), mi = f.disponivel.regra === "mesmo mês" ? m - 1 : m;
+  return { mes: prox, dt: new Date(a, mi, f.disponivel.dia), ate: new Date(a, mi, f.disponivel.ate ?? f.disponivel.dia) };
+}
+/** "entre 15 e 18 de dez" */
+export function janelaTxt(p) {
+  const mes = p.ate.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "");
+  return p.dt.getDate() === p.ate.getDate() ? `em ${p.dt.getDate()} de ${mes}` : `entre ${p.dt.getDate()} e ${p.ate.getDate()} de ${mes}`;
+}
+
+/** Situação de uma fonte a partir do inventário. */
+export function situacao(f, inv = estado.inventario || []) {
+  const re = new RegExp(f.padrao, "i");
+  const arqs = inv.filter((x) => f.pastas.some((p) => x.parents?.includes(p)) && re.test(x.name));
+  const porMes = {};
+  // Sem mês no nome (notas de negociação): agrupa pelo mês em que o arquivo entrou na nuvem.
+  arqs.forEach((x) => { const m = f.semMes ? String(x.createdTime || x.modifiedTime || "").slice(0, 7) : mesDoArquivo(f, x.name); if (m) (porMes[m] ||= []).push(x); });
+  const meses = Object.keys(porMes).sort();
+  const esp = esperadoFonte(f);
+  const lacunas = [];
+  if (meses.length && f.obrigatoria) for (let m = meses[0]; m <= (esp || meses[meses.length - 1]); m = somaMeses(m, 1)) if (!porMes[m]) lacunas.push(m);
+  // Cópia repetida = mesmo conteúdo provável: mesmo mês (fontes mensais) ou mesmo nome base (" (1)", "-1", maiúsculas).
+  const base = (n) => n.toLowerCase().replace(/\s*\(\d+\)(?=\.\w+$)/, "").replace(/-\d+(?=\.\w+$)/, "");
+  const grupos = {};
+  arqs.forEach((x) => { const k = f.semMes ? base(x.name) : mesDoArquivo(f, x.name); if (k) (grupos[k] ||= []).push(x); });
+  const duplicados = Object.entries(grupos).filter(([, xs]) => xs.length > 1).map(([k, xs]) => ({ chave: k, n: xs.length, nomes: xs.map((x) => x.name) }));
+  const ultimo = meses[meses.length - 1] || null;
+  const atraso = esp && ultimo ? Math.max(0, difMeses(ultimo, esp)) : esp ? null : 0;
+  return { arqs, porMes, meses, esp, lacunas, duplicados, ultimo, atraso, proxima: proximaData(f) };
+}
+
+export function renderDados(el) {
+  const inv = estado.inventario;
+  const fontes = CFG.fontes.map((f) => ({ f, s: situacao(f) }));
+  const obrig = fontes.filter((x) => x.f.obrigatoria);
+  const emDia = obrig.filter((x) => x.s.atraso === 0 && !x.s.lacunas.length).length;
+  const pendente = obrig.filter((x) => x.s.atraso > 0 || x.s.lacunas.length).map((x) => x.f);
+  const prox = obrig.map((x) => ({ f: x.f, p: x.s.proxima })).filter((x) => x.p).sort((a, b) => a.p.dt - b.p.dt)[0];
+
+  el.innerHTML = `
+    <h1 class="large-title">Dados</h1>
+    <p class="large-sub">${inv ? `${inv.length} arquivos na nuvem` : "Inventário ainda não carregado"}${DEMO ? " · demonstração" : ""}</p>
+
+    <div class="tile-escuro">
+      <div class="agora-cab">
+        <div><div class="eyebrow">Entradas obrigatórias</div>
+          <h2>${pendente.length ? `Falta ${esc(pendente[0].nome.toLowerCase())}` : "Tudo na nuvem"}</h2></div>
+        ${anel(obrig.length ? emDia / obrig.length : 1, { tam: 52, rotulo: "Fontes em dia", texto: `${emDia}/${obrig.length}` })}
+      </div>
+      <div class="brief">
+        <div class="br"><span>Agora</span><p>${pendente.length ? `Baixar e enviar ${esc(pendente.map((f) => `${f.nome.toLowerCase()} (${f.origem})`).join(" e "))}.` : "Nada a enviar. O app lê o histórico direto do Drive."}</p></div>
+        <div class="br prox"><span>Próxima entrada</span><p>${prox ? `${esc(prox.f.nome)} de ${mesCurto(prox.p.mes)} (${esc(prox.f.origem)}), ${janelaTxt(prox.p)}.` : "Sem calendário configurado."}</p></div>
+      </div>
+      <label class="btn-acao" style="display:grid;place-items:center;cursor:pointer">Enviar arquivo<input type="file" id="arquivo" accept=".csv,.xlsx,.pdf,text/csv" hidden></label>
+    </div>
+    <p class="rodape-secao">No celular, também dá para abrir o arquivo (no e-mail ou em Downloads) e tocar em Compartilhar › Finanças.</p>
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Entradas</h2><span class="acessorio">o que você sobe</span></div>
+      ${fontes.map(({ f, s }) => cardFonte(f, s)).join("")}
+    </section>
+
+    ${secaoRelatorios(fontes)}
+    ${secaoChecagens()}
+    ${secaoConexoes()}
+
+    <div class="rodape"><p>Tudo fica no seu Google Drive: entradas nas pastas de cada fonte, relatórios em "relatorios". O app só lê e grava lá; não há servidor no meio.</p>
+      ${estado.erroInventario ? `<p class="warn">Inventário: ${esc(estado.erroInventario)}</p>` : ""}</div>`;
+
+  $("#arquivo", el)?.addEventListener("change", (ev) => { const file = ev.target.files?.[0]; ev.target.value = ""; if (file) confirmarEnvio(file, el); });
+  $$("[data-como]", el).forEach((b) => b.addEventListener("click", () => sheetComo(CFG.fontes.find((f) => f.id === b.dataset.como), el)));
+  $$("[data-conexao]", el).forEach((b) => b.addEventListener("click", () => sheetConexao(CFG.conexoes.find((c) => c.id === b.dataset.conexao))));
+  $("#reconc-mais", el)?.addEventListener("click", () => { sel.reconc = !sel.reconc; renderDados(el); });
+  ligarIr(el);
+}
+
+// ---------- Cartões de fonte ----------
+function faixaMeses(f, s) {
+  // Últimos 12 meses até o esperado: cheio = na nuvem, vazio = falta, contorno = próximo.
+  const fim = s.esp || s.ultimo || amMes(hoje());
+  const ms = Array.from({ length: 12 }, (_, i) => somaMeses(fim, i - 11));
+  return `<div class="faixa-meses" role="img" aria-label="Últimos 12 meses na nuvem">
+    ${ms.map((m) => `<span class="fm ${s.porMes[m] ? "ok" : f.obrigatoria ? "falta" : ""}" title="${mesCurto(m)}${s.porMes[m] ? " na nuvem" : " ausente"}"><i></i><b>${mesCurto(m).slice(0, 1).toUpperCase()}</b></span>`).join("")}
+  </div>`;
+}
+function cardFonte(f, s) {
+  const st = !s.meses.length ? ["Nada na nuvem", f.obrigatoria ? "neg" : ""]
+    : s.atraso > 0 ? [`Falta ${mesCurto(somaMeses(s.ultimo, 1))}${s.atraso > 1 ? ` + ${s.atraso - 1}` : ""}`, "warn"]
+    : s.lacunas.length ? [`${s.lacunas.length} ${s.lacunas.length === 1 ? "lacuna" : "lacunas"}`, "warn"]
+    : f.obrigatoria ? ["Em dia", "pos"] : ["Opcional", ""];
+  const pasta = f.pastas[0];
+  return `<div class="card fonte">
+    <div class="card-cab"><h3>${esc(f.nome)} <span class="chip">${esc(f.origem)}</span></h3><span class="chip ${st[1]}">${esc(st[0])}</span></div>
+    <div class="fonte-linha num">${!s.meses.length ? "Nenhum arquivo reconhecido nas pastas" : f.semMes ? `${s.arqs.length} ${s.arqs.length === 1 ? "arquivo" : "arquivos"} · último enviado em ${mesCurto(s.ultimo)}` : f.obrigatoria ? `${s.meses.length} ${s.meses.length === 1 ? "mês" : "meses"} na nuvem · ${mesCurto(s.meses[0])} a ${mesCurto(s.ultimo)}` : `${s.meses.length} ${s.meses.length === 1 ? "mês" : "meses"} na nuvem · último ${mesCurto(s.ultimo)}`}${s.duplicados.length ? ` · <span class="warn">${s.duplicados.length} ${s.duplicados.length === 1 ? "mês com cópia repetida" : "meses com cópias repetidas"}</span>` : ""}</div>
+    ${f.obrigatoria && f.disponivel && s.meses.length ? faixaMeses(f, s) : ""}
+    ${s.lacunas.length ? `<div class="fonte-linha warn">Lacunas: ${s.lacunas.slice(0, 6).map(mesCurto).join(", ")}${s.lacunas.length > 6 ? "…" : ""}</div>` : ""}
+    ${s.duplicados.length ? `<div class="fonte-linha" style="color:var(--label-2)">${esc(s.duplicados.slice(0, 2).map((d) => new Set(d.nomes).size === 1 ? `${d.nomes[0]} está em ${d.n} pastas` : `${d.nomes.join(" e ")}`).join("; "))}. O app usa o mais recente; a cópia pode ser apagada no Drive.</div>` : ""}
+    <div class="fonte-acoes">
+      <button class="btn-ver" data-como="${f.id}">Como baixar</button>
+      <a class="btn-ver" href="https://drive.google.com/drive/folders/${pasta}" target="_blank" rel="noopener">Abrir pasta</a>
+      ${s.proxima ? `<span class="fonte-prox">${mesCurto(s.proxima.mes)}: ${janelaTxt(s.proxima)}</span>` : ""}
+    </div>
+  </div>`;
+}
+
+function sheetComo(f, el) {
+  const fechar = abrirSheet(`${f.nome} · ${f.origem}`, `
+    <div class="card"><ol class="passos-lista">${f.passos.map((p) => `<li>${esc(p)}</li>`).join("")}</ol>
+      <p class="rodape-secao" style="margin:12px 0 0">Nome do arquivo: ${esc(f.nomeModelo)}. Pasta: a de ${esc(f.origem)} no Drive.</p></div>
+    ${f.direta ? callout("Conexão direta.", esc(f.direta), f.id === "nubank" ? "tint" : "warn") : ""}
+    <div style="display:grid;gap:10px;margin-top:16px">
+      <a class="btn-primario" style="display:grid;place-items:center;max-width:none" href="${esc(f.link.url)}" target="_blank" rel="noopener">${esc(f.link.rotulo)}</a>
+      <label class="btn-secundario">Já baixei: enviar<input type="file" id="arquivo-sheet" accept="${esc(f.tipos.join(","))}" hidden></label>
+    </div>`);
+  $("#arquivo-sheet")?.addEventListener("change", (ev) => { const file = ev.target.files?.[0]; if (file) { fechar(); setTimeout(() => confirmarEnvio(file, el), 320); } });
+}
+
+// ---------- Envio com validação ----------
+export async function confirmarEnvio(file, el) {
+  const id = await identificarArquivo(file);
+  const inv = estado.inventario || [];
+  const s = id.fonte ? situacao(id.fonte, inv) : null;
+  const jaExiste = s && id.mes && s.porMes[id.mes];
+  let resumo = id.resumo;
+  if (!resumo && id.fonte?.id === "nubank") { try { resumo = resumirFatura(await file.text()); } catch { /* validação abaixo */ } }
+  const avisos = [];
+  if (!id.fonte) avisos.push(["neg", "Não reconheci este arquivo. Use o CSV da fatura do Nubank ou o Excel da B3 com o nome original."]);
+  const existente = jaExiste ? jaExiste.slice().sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)))[0] : null;
+  if (existente) avisos.push(["warn", `${mesCurto(id.mes)} já está na nuvem (${esc(existente.name)}). Enviar substitui o conteúdo desse arquivo; o Drive guarda a versão anterior.`]);
+  if (id.renomeado && !existente) avisos.push(["tint", `Vou salvar como ${esc(id.nome)} para manter o padrão da pasta.`]);
+  if (resumo && resumo.n === 0) avisos.push(["neg", "O CSV não tem lançamentos."]);
+  // Fatura aberta: lançamentos depois do dia de fechamento do mês ainda não estão consolidados.
+  if (resumo && id.mes && resumo.ate && resumo.ate > `${id.mes}-${String(CFG.ciclo.cartao.fechamento).padStart(2, "0")}`) avisos.push(["warn", "Há lançamentos depois do dia 15: pode ser a fatura ainda aberta. Prefira a fatura fechada."]);
+  const bloqueia = !id.fonte || (resumo && resumo.n === 0);
+
+  const fechar = abrirSheet("Enviar para a nuvem", `
+    <div class="card">
+      <div class="cel" style="padding:0 0 10px"><div class="principal"><div class="t">${esc(id.fonte ? `${id.fonte.nome} · ${id.fonte.origem}` : "Arquivo não reconhecido")}</div><div class="d">${esc(file.name)} · ${Math.round(file.size / 1024)} KB</div></div><div class="direita num">${id.mes ? mesCurto(id.mes) : ""}</div></div>
+      ${resumo ? `<div class="metricas" style="margin-top:4px">
+        <div class="met"><div class="met-v num">${brl(resumo.total)}</div><div class="met-rot">Total da fatura</div><div class="met-d">sem o pagamento recebido</div></div>
+        <div class="met"><div class="met-v num">${resumo.n}</div><div class="met-rot">Lançamentos</div><div class="met-d">${resumo.de ? `${resumo.de.split("-").reverse().join("/")} a ${resumo.ate.split("-").reverse().join("/")}` : ""}</div></div>
+        <div class="met"><div class="met-v num">${brl(resumo.antigas)}</div><div class="met-rot">Parcelas antigas</div></div>
+        <div class="met"><div class="met-v num">${brl(-resumo.pagamento)}</div><div class="met-rot">Pagamento recebido</div><div class="met-d">da fatura anterior</div></div>
+      </div>` : ""}
+    </div>
+    ${avisos.map(([t, txt]) => `<div class="callout ${t === "neg" ? "warn" : t}">${txt}</div>`).join("")}
+    <button class="btn-primario" id="enviar-ok" style="margin-top:16px;max-width:none" ${bloqueia ? "disabled" : ""}>${DEMO ? "Simular envio (demonstração)" : existente ? `Substituir ${esc(existente.name)}` : `Enviar como ${esc(id.nome)}`}</button>`);
+
+  $("#enviar-ok")?.addEventListener("click", async (ev) => {
+    const b = ev.currentTarget; b.disabled = true; b.textContent = "Enviando…";
+    try {
+      const r = await enviarArquivo(id.fonte, file, id.nome, existente && !String(existente.id).startsWith("demo") ? existente.id : null);
+      fechar();
+      emit("status", { txt: r.demo ? "Demonstração: nada foi enviado" : `${r.name || id.nome} salvo no Drive` });
+      if (!r.demo) { await atualizarNuvem(); }
+      if (el) renderDados(el);
+    } catch (e) { b.disabled = false; b.textContent = "Tentar de novo"; emit("status", { txt: e.message, erro: true }); }
+  });
+}
+
+// ---------- Relatórios gerados a partir das entradas ----------
+function secaoRelatorios(fontes) {
+  const linhas = [];
+  const c = estado.faces.cartao, i = estado.faces.investimentos;
+  const nub = fontes.find((x) => x.f.id === "nubank")?.s, b3 = fontes.find((x) => x.f.id === "b3_mensal")?.s;
+  if (c.edicao) {
+    const ok = !nub?.ultimo || c.edicao.edicao >= nub.ultimo;
+    linhas.push({ t: "Cartão", d: `${c.arquivo || "relatório"} · fatura de ${mesCurto(c.edicao.edicao)}`, s: ok ? ["Em dia", "pos"] : [`Falta ${mesCurto(nub.ultimo)}`, "warn"],
+      nota: ok ? "" : `A fatura de ${mesCurto(nub.ultimo)} já está na nuvem; o report do dia ${CFG.ciclo.cartao.report} gera o relatório.` });
+  }
+  if (i.edicao) {
+    const ok = !b3?.ultimo || i.edicao.edicao >= b3.ultimo;
+    const serieAte = i.serie?.length ? i.serie[i.serie.length - 1].mes : null;
+    linhas.push({ t: "Investimentos", d: `${i.arquivo || "relatório"} · fechamento de ${mesCurto(i.edicao.edicao)}${serieAte ? ` · série até ${mesCurto(serieAte)}` : ""}`, s: ok ? ["Em dia", "pos"] : [`Falta ${mesCurto(b3.ultimo)}`, "warn"],
+      nota: ok ? (serieAte && serieAte < i.edicao.edicao ? "A série mensal ainda não inclui o mês da edição." : "") : `O Excel da B3 de ${mesCurto(b3.ultimo)} já está na nuvem; falta o report do dia ${CFG.ciclo.investimentos.report}.` });
+  }
+  if (!linhas.length) return "";
+  return `<section class="secao">
+    <div class="secao-cab"><h2>Relatórios</h2><span class="acessorio">gerados no Cowork</span></div>
+    <div class="lista">${linhas.map((l) => `<div class="cel"><div class="principal"><div class="t">${esc(l.t)}</div><div class="d">${esc(l.d)}</div>${l.nota ? `<div class="d warn">${esc(l.nota)}</div>` : ""}</div><div class="direita"><span class="chip ${l.s[1]}">${esc(l.s[0])}</span></div></div>`).join("")}</div>
+  </section>`;
+}
+
+// ---------- Checagens feitas só com a nuvem ----------
+function secaoChecagens() {
+  const h = estado.historicoCartao, c = estado.faces.cartao.edicao, inv = estado.faces.investimentos.edicao;
+  const itens = [];
+  if (h && c) {
+    const rel = Object.fromEntries((c.serie || []).filter((s) => s.status === "fechado").map((s) => [s.mes, s.fatura]));
+    const meses = Object.keys(h).sort();
+    const comp = meses.filter((m) => rel[m] != null).map((m) => ({ m, csv: h[m].total, rel: rel[m], dif: h[m].total - rel[m] }));
+    const divergem = comp.filter((x) => Math.abs(x.dif) >= 1);
+    itens.push({ ok: !divergem.length, t: `Soma das faturas = relatório`, d: `${comp.length - divergem.length} de ${comp.length} meses batem (diferença abaixo de R$ 1)`, tabela: comp });
+    // Pagamento recebido na fatura M deve ser a fatura M-1 (quitação integral).
+    const pag = meses.slice(1).map((m) => ({ m, pago: -h[m].pagamento, anterior: h[somaMeses(m, -1)]?.total })).filter((x) => x.anterior != null && x.pago);
+    const quit = pag.filter((x) => Math.abs(x.pago - x.anterior) < 1), dif = pag.filter((x) => Math.abs(x.pago - x.anterior) >= 1);
+    itens.push({ ok: quit.length === pag.length, t: "Pagamento = fatura anterior", d: `${quit.length} de ${pag.length} meses quitados integralmente${dif.length ? `; diferença em ${dif.map((x) => `${mesCurto(x.m)} (pago ${brl(x.pago)} vs ${brl(x.anterior)})`).join(", ")}` : ""}` });
+  } else if (estado.erroHistorico) itens.push({ ok: false, t: "Histórico do cartão", d: estado.erroHistorico });
+  if (inv?.pendencias_dados?.length) itens.push({ ok: false, t: `${inv.pendencias_dados.length} pendências de dados no report de investimentos`, d: inv.pendencias_dados[0] + (inv.pendencias_dados.length > 1 ? ` (e mais ${inv.pendencias_dados.length - 1})` : ""), lista: inv.pendencias_dados });
+  if (!itens.length) return "";
+  const tab = itens.find((x) => x.tabela)?.tabela || [];
+  return `<section class="secao">
+    <div class="secao-cab"><h2>Checagens</h2><span class="acessorio">só com a nuvem</span></div>
+    <div class="lista">${itens.map((x) => `<div class="cel com-icone"><span class="ok-ic ${x.ok ? "pos" : "warn"}">${x.ok ? "✓" : "!"}</span><div class="principal"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></div></div>`).join("")}
+      ${tab.length ? `<button class="mais-btn" id="reconc-mais">${sel.reconc ? "Ocultar meses" : "Ver mês a mês"}</button>` : ""}</div>
+    ${sel.reconc && tab.length ? `<div class="tabela" style="margin-top:8px"><table><thead><tr><th>Mês</th><th>CSV</th><th>Relatório</th><th>Dif.</th></tr></thead><tbody>
+      ${tab.slice().reverse().map((x) => `<tr><td>${mesCurto(x.m)}</td><td>${brl(x.csv)}</td><td>${brl(x.rel)}</td><td class="${Math.abs(x.dif) >= 1 ? "neg" : "pos"}">${Math.abs(x.dif) < 1 ? "ok" : brlD(x.dif)}</td></tr>`).join("")}
+    </tbody></table></div>` : ""}
+  </section>`;
+}
+
+// ---------- Conexões diretas ----------
+/** Estado do Open Finance pelo _sync_pluggy.json: ativa, com erro, parada (sem rodar há 2 dias) ou só possível. */
+export function estadoPluggy(p = estado.pluggy) {
+  if (!p?.em) return { status: "possivel" };
+  const dias = (Date.now() - new Date(p.em).getTime()) / 864e5;
+  const vence = (p.itens || []).map((i) => i.consentimento_ate).filter(Boolean).sort()[0] || null;
+  const diasVence = vence ? (new Date(vence).getTime() - Date.now()) / 864e5 : null;
+  const status = (p.erros || []).length ? "erro" : dias > 2 ? "parada" : "ativa";
+  return { status, dias, vence, diasVence, p };
+}
+function secaoConexoes() {
+  const rot = { possivel: ["Possível", "tint"], ativa: ["Ativa", "pos"], erro: ["Com erro", "neg"], parada: ["Parada", "warn"], indisponivel: ["Indisponível", ""] };
+  const ep = estadoPluggy();
+  const st = (c) => (c.id === "pluggy" ? ep.status : c.status);
+  const sub = (c) => c.id === "pluggy" && ep.p ? `${(ep.p.itens || []).length} conexões · sincronizado ${dataCurta(ep.p.em)}` : c.cobre;
+  return `<section class="secao">
+    <div class="secao-cab"><h2>Conexões diretas</h2><span class="acessorio">menos upload</span></div>
+    <div class="lista">${CFG.conexoes.map((c) => `<button class="cel" data-conexao="${c.id}"><div class="principal"><div class="t">${esc(c.nome)}</div><div class="d">${esc(sub(c))}</div></div>
+      <div class="direita"><span class="chip ${rot[st(c)][1]}">${rot[st(c)][0]}</span>${ICONE.chev}</div></button>`).join("")}</div>
+    <p class="rodape-secao">${ep.diasVence != null && ep.diasVence < 30 ? `Consentimento vence em ${Math.max(0, Math.round(ep.diasVence))} dias: renove no Meu Pluggy. ` : ""}Só o Open Finance traz dados sem upload; a B3 segue pelo Excel mensal.</p>
+  </section>`;
+}
+const STATUS_ITEM = { UPDATED: "atualizado", UPDATING: "atualizando", LOGIN_ERROR: "erro de login", OUTDATED: "desatualizado", WAITING_USER_INPUT: "aguardando você" };
+const SUBTIPO = { CHECKING_ACCOUNT: "conta corrente", SAVINGS_ACCOUNT: "poupança" };
+function sheetConexao(c) {
+  if (c.id !== "pluggy") return abrirSheet(c.nome, `<div class="card"><p style="margin:0;font:var(--t-subhead)">${esc(c.resumo)}</p></div>`);
+  const ep = estadoPluggy(), p = ep.p;
+  const passos = `<div class="card"><p style="margin:0 0 8px;font:var(--t-subhead)">${esc(c.resumo)}</p>
+    <ol class="passos-lista">
+      <li>Painel da Pluggy (dashboard.pluggy.ai) › Applications: copie Client ID e Client Secret da sua aplicação.</li>
+      <li>Na aplicação, "Ir para Demo" › conectar pelo conector MeuPluggy uma vez por banco (Nubank, Itaú, Clear, Mercado Pago, XP) › menu ⋮ › "Copiar Item ID".</li>
+      <li>No computador, na pasta do app: <code>tools/configurar_pluggy.ps1</code>. Ele pede as chaves (ficam só nas variáveis do Windows) e testa numa pasta local.</li>
+      <li>Conferido o teste, rode de novo com <code>-Agendar</code>: sincroniza com o Drive todo dia às 07:30.</li>
+    </ol></div>`;
+  if (!p) return abrirSheet(c.nome, passos + callout("O que muda.", "A fatura do Nubank chega sozinha na pasta de faturas; saldos e posições dos outros bancos vão para a pasta de investimentos. O Excel da B3 continua.", "tint"));
+  const lin = (t, d, v, cls = "") => `<div class="cel"><div class="principal"><div class="t">${t}</div>${d ? `<div class="d">${d}</div>` : ""}</div><div class="direita num ${cls}">${v}</div></div>`;
+  const saldo = (p.contas || []).reduce((s, x) => s + (x.saldo || 0), 0);
+  abrirSheet(c.nome, `
+    <div class="card"><div class="ponte num" style="border:0;margin:0;padding:0">
+      <div><span>Última sincronização</span><b>${dataCurta(p.em)}</b></div>
+      <div><span>Conexões</span><b>${(p.itens || []).length}${(p.erros || []).length ? ` · ${p.erros.length} erro` : ""}</b></div>
+      <div><span>Consentimento</span><b>${ep.vence ? new Date(ep.vence).toLocaleDateString("pt-BR") : "n/d"}</b></div>
+    </div></div>
+    ${(p.erros || []).length ? callout("Conexão com erro.", p.erros.map((e) => `${esc(e.item)}: ${esc(e.erro)}`).join("; ") + ". As outras seguiram normalmente; reconecte no Meu Pluggy se persistir.", "warn") : ""}
+    ${ep.status === "parada" ? callout("Sem sincronizar há " + Math.round(ep.dias) + " dias.", "O mais comum é a autorização do Google ter vencido (vale 7 dias com o app em teste): no computador, rode tools/configurar_pluggy.ps1 -Renovar. Se não for isso, confira a tarefa 'Financas - Open Finance' no Agendador do Windows.", "warn") : ""}
+    <div class="rotulo-grupo">Bancos</div>
+    <div class="lista">${(p.itens || []).map((i) => lin(esc(i.banco), `${i.contas} ${i.contas === 1 ? "conta" : "contas"}${i.status ? ` · ${esc(STATUS_ITEM[i.status] || String(i.status).toLowerCase())}` : ""}`, i.consentimento_ate ? `até ${new Date(i.consentimento_ate).toLocaleDateString("pt-BR")}` : "")).join("")}</div>
+    ${(p.faturas || []).length ? `<div class="rotulo-grupo">Faturas do Nubank gravadas</div>
+      <div class="lista">${p.faturas.slice(-6).reverse().map((f) => lin(mesCurto(f.mes), `${f.lancamentos} lançamentos · ${esc(f.acao)}`, brl(f.total))).join("")}</div>` : ""}
+    ${(p.outros_cartoes || []).length ? `<div class="rotulo-grupo">Outros cartões (fora do orçamento)</div>
+      <div class="lista">${p.outros_cartoes.slice(-6).reverse().map((f) => lin(`${esc(f.banco)} · ${mesCurto(f.mes)}`, `${f.lancamentos} ${f.lancamentos === 1 ? "lançamento" : "lançamentos"}`, brl(f.total))).join("")}</div>` : ""}
+    ${(p.contas || []).length ? `<div class="rotulo-grupo">Saldos em conta · ${brl(saldo)}</div>
+      <div class="lista">${p.contas.map((x) => lin(esc(x.banco), esc(x.nome || SUBTIPO[x.subtipo] || x.subtipo || ""), x.saldo == null ? "n/d" : brl(x.saldo))).join("")}</div>` : ""}
+    ${p.investimentos ? `<div class="rotulo-grupo">Investimentos no Open Finance · ${brl(p.investimentos.total)}</div>
+      <div class="lista">${Object.entries(p.investimentos.por_banco || {}).map(([b, v]) => lin(esc(b), "", brl(v))).join("")}</div>` : ""}
+    <details class="recolhe"><summary><span>Como configurar de novo</span>${ICONE.chev}</summary>${passos}</details>
+    <p class="rodape-secao">Ações e ETFs de corretoras (Clear, XP) são os mesmos do relatório da B3: não somam ao patrimônio. CDBs de banco (Nubank, Mercado Pago) e saldos em conta ficam fora da B3.${Object.keys(p.posicoes_repetidas || {}).length ? ` Posições repetidas entre conexões contadas uma vez (${Object.keys(p.posicoes_repetidas).map(esc).join(", ")}).` : ""} O app só lê _sync_pluggy.json; chaves e tokens ficam no seu computador.</p>`);
+}

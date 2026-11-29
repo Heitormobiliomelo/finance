@@ -1,0 +1,558 @@
+// Face Cartão: Mês (fatura contra a meta do mês) · Orçamento (meta volante, placar e motivos) ·
+// Parcelas (cauda contratada) · Simular (cortes por categoria contra a meta).
+// v0.6: a meta deixa de ser um número fixo. Você define a meta do próximo mês; ela vale até ser mudada
+// (meta volante) e cada mês é julgado contra a meta que valia para ele. O plano (R$ 10 mil) e o piso
+// estrutural (R$ 8 mil) ficam como referências para ir comprimindo.
+import { $, $$, esc, brl, brlD, brlK, pctAbs, clsGasto, mesCurto, mesLongo, mesNome, ICONE, abrirSheet, estado, ler, gravar, somaMeses, difMeses, salvarConfig } from "./core.js";
+import { barras, kEixo } from "./charts.js";
+import { chips, segCard, ligar, ligarIr, ranking, capsulas, metricas, callout, acaoLinha, anel } from "./ui.js";
+
+const SUBS = [["mes", "Mês"], ["orcamento", "Orçamento"], ["parcelas", "Parcelas"], ["simular", "Simular"]];
+const ALIAS = { tendencia: "orcamento", plano: "simular" };   // rotas antigas continuam funcionando
+const CORES = { novo: "var(--serie-1)", rigida: "var(--serie-neutra)" };
+
+export function renderCartao(el, subPedido, irSub) {
+  const pedido = ALIAS[subPedido] || subPedido;
+  const sub = SUBS.some(([k]) => k === pedido) ? pedido : "mes";
+  const e = estado.faces.cartao.edicao;
+  el.innerHTML = `
+    <h1 class="large-title">Cartão</h1>
+    <p class="large-sub">Fatura de ${mesLongo(e.edicao)}${e.revisao > 1 ? ` · revisão ${e.revisao}` : ""}</p>
+    <div class="seg" role="tablist" aria-label="Seções do cartão">
+      ${SUBS.map(([k, r]) => `<button role="tab" data-sub="${k}" aria-selected="${k === sub}">${r}</button>`).join("")}
+    </div>
+    <div id="cartao-corpo"></div>`;
+  $$(".seg button", el).forEach((b) => b.addEventListener("click", () => irSub(b.dataset.sub)));
+  ({ mes: telaMes, orcamento: telaOrcamento, parcelas: telaParcelas, simular: telaSimular })[sub]($("#cartao-corpo", el), e);
+}
+
+// =====================================================================
+// Metas (metas_cartao.json no Drive)
+// =====================================================================
+/** Plano = meta do report (R$ 10 mil até dez/26); piso = referência estrutural histórica (R$ 8 mil). */
+export function metasCartao(e) {
+  const cfg = estado.config.metas || {};
+  return { plano: e.meta.valor, prazo: e.meta.prazo, piso: e.meta.ref_estrutural ?? null, mensal: cfg.mensal || {} };
+}
+/** Meta que valia para o mês: a última definida até ele; antes de qualquer definição, a do plano. */
+export function metaDe(e, ym) {
+  const { plano, mensal } = metasCartao(e);
+  const k = Object.keys(mensal).filter((x) => x <= ym).sort().pop();
+  return k ? mensal[k].valor : plano;
+}
+function desdeDe(e, ym) {
+  const { mensal } = metasCartao(e);
+  return Object.keys(mensal).filter((x) => x <= ym).sort().pop() || null;
+}
+export const proximoMes = (e) => somaMeses(e.edicao, 1);
+function definirMeta(e, ym, valor) {
+  const cfg = estado.config.metas || {};
+  const mensal = { ...(cfg.mensal || {}), [ym]: { valor: Math.max(0, Math.round(valor / 50) * 50), em: new Date().toISOString() } };
+  salvarConfig("metas", { mensal }, `Meta de ${mesCurto(ym)} salva`);
+}
+
+const fechados = (e) => (e.serie || []).filter((s) => s.status === "fechado");
+const consumoNovo = (s) => s.avista + s.parcelas_novas;
+
+// =====================================================================
+// Motivos: por que o mês atingiu ou não a meta
+// =====================================================================
+export function motivosMes(e, ym) {
+  const serie = fechados(e), s = serie.find((x) => x.mes === ym);
+  if (!s) return null;
+  const meta = metaDe(e, ym), gap = s.fatura - meta;
+  const ant = serie.filter((x) => x.mes < ym).slice(-12);
+  const cm = e.categorias_mes || {};
+  const cats = new Set([...Object.keys(cm[ym] || {}), ...ant.flatMap((x) => Object.keys(cm[x.mes] || {}))]);
+  const desvios = [...cats].filter((c) => c !== "Pagamento").map((c) => {
+    const v = cm[ym]?.[c] || 0, media = ant.length ? ant.reduce((a, x) => a + (cm[x.mes]?.[c] || 0), 0) / ant.length : v;
+    return { nome: c, valor: v, media, delta: v - media, teto: (e.categorias || []).find((k) => k.nome === c)?.teto ?? null };
+  });
+  const acima = desvios.filter((d) => d.delta > 50).sort((a, b) => b.delta - a.delta);
+  const abaixo = desvios.filter((d) => d.delta < -50).sort((a, b) => a.delta - b.delta);
+  // O que teria fechado: voltar à média as categorias que mais subiram, até cobrir o gap.
+  let falta = gap; const fecharia = [];
+  if (gap > 0) for (const d of acima) { if (falta <= 0) break; const r = Math.min(d.delta, falta); fecharia.push({ ...d, reducao: r }); falta -= r; }
+  const mediaFat = ant.length ? ant.reduce((a, x) => a + x.fatura, 0) / ant.length : null;
+  return {
+    ym, fatura: s.fatura, meta, gap, atingiu: gap <= 0, novo: consumoNovo(s), parc: s.parcelas_contratadas,
+    acima, abaixo, fecharia, faltaMesmoNaMedia: gap > 0 && falta > 0 ? falta : 0, mediaFat,
+    maiores: estado.historicoCartao?.[ym]?.maiores || [],
+  };
+}
+/** Uma frase: o motivo principal. */
+function motivoCurto(m) {
+  if (!m) return "";
+  if (m.atingiu) return m.abaixo[0] ? `${m.abaixo[0].nome} ${brlD(m.abaixo[0].delta)} vs média` : "dentro da média";
+  if (m.acima[0]) return `${m.acima[0].nome} ${brlD(m.acima[0].delta)} vs média`;
+  return m.mediaFat && m.fatura > m.mediaFat ? "acima da média geral" : "nível de gasto acima da meta";
+}
+
+// =====================================================================
+// Mês
+// =====================================================================
+const selMes = { nat: "mes", teto: "12m" };
+const COR_NAT = { compressivel: "var(--serie-2)", prioritario: "var(--serie-1)", essencial: "var(--serie-neutra)", diversos: "var(--serie-4)" };
+
+function destinoAlavanca(a) {
+  const t = (a.titulo + " " + a.texto).toLowerCase();
+  if (t.includes("diversos") || t.includes("classific")) return { botao: "Classificar", ir: "decisoes", sub: "cartao" };
+  if (t.includes("parcela")) return { botao: "Ver parcelas", ir: "cartao", sub: "parcelas" };
+  return { botao: "Simular", ir: "cartao", sub: "simular" };
+}
+
+function telaMes(el, e) {
+  const f = e.fatura, meta = metaDe(e, e.edicao), mot = motivosMes(e, e.edicao);
+  const gap = f.atual - meta, varMes = f.anterior != null ? f.atual - f.anterior : null;
+  const escala = Math.max(f.atual, meta) * 1.08;
+  const nat = e.natureza || [];
+  const campo = selMes.nat === "mes" ? "valor" : "media_12m";
+  const totNat = nat.reduce((s, n) => s + n[campo], 0) || 1;
+  const comTeto = (e.categorias || []).filter((c) => c.teto);
+  const vTeto = (c) => (selMes.teto === "12m" ? c.media_12m : c.valor);
+  const acimaTeto = comTeto.filter((c) => vTeto(c) > c.teto);
+  const excesso = acimaTeto.reduce((s, c) => s + vTeto(c) - c.teto, 0);
+  const prox = proximoMes(e);
+
+  el.innerHTML = `
+    <div class="eyebrow">Leitura do mês</div>
+    <h2 class="insight">${esc(e.titulo)}</h2>
+    ${e.subtitulo ? `<p class="insight-sub">${esc(e.subtitulo)}</p>` : ""}
+
+    <div class="card heroi">
+      <div class="rotulo">Fatura fechada · ${mesCurto(e.edicao)}</div>
+      <div class="valor num">${brl(f.atual)}</div>
+      <div class="delta num">${varMes != null ? `<span class="${clsGasto(varMes)}">${brlD(varMes)}</span> <span style="color:var(--label-2)">vs ${mesNome(prevMes(e.edicao))}</span>` : ""}</div>
+      <div class="meter" role="img" aria-label="Fatura de ${brl(f.atual)} contra a meta do mês de ${brl(meta)}">
+        <div class="trilho"><div class="enche ${gap > 0 ? "acima" : "dentro"}" style="width:${(f.atual / escala) * 100}%"></div><div class="marca" style="left:${(meta / escala) * 100}%"></div></div>
+        <div class="legenda num"><span>Meta de ${mesCurto(e.edicao)}: ${brl(meta)}</span><span class="${gap > 0 ? "neg" : "pos"}">${gap > 0 ? `${brl(gap)} acima` : `${brl(-gap)} abaixo`}</span></div>
+      </div>
+      ${mot ? `<button class="motivo-linha" data-mot="${e.edicao}"><span>${gap > 0 ? "Por que passou" : "Por que fechou"}: ${esc(motivoCurto(mot))}</span>${ICONE.chev}</button>` : ""}
+    </div>
+    ${acaoLinhaMeta(e, prox)}
+
+    ${(e.alavancas || []).length ? `<section class="secao">
+      <div class="secao-cab"><h2>O que fazer</h2><span class="acessorio">por impacto</span></div>
+      <div class="card">${e.alavancas.map((a) => acaoLinha({ titulo: a.titulo, texto: a.texto, impacto: a.impacto_brl != null ? brl(a.impacto_brl) : "", impactoRot: a.impacto_rotulo, ...destinoAlavanca(a) })).join("")}</div>
+    </section>` : ""}
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Resultado do mês</h2></div>
+      ${metricas([
+        { v: brl(f.consumo_novo), rot: "Consumo novo", d: "decidido no próprio mês" },
+        { v: brl(f.parcelas_contratadas), rot: "Parcelas antigas", d: `${pctAbs(f.rigidez_pct)} da fatura já vinha contratada` },
+        { v: brl(f.avista), rot: "À vista", d: `${f.n_txn ?? "n/d"} lançamentos no mês` },
+        e.aberta ? { v: brl(e.aberta.valor_parcial), rot: `Aberta · ${mesCurto(e.aberta.mes)}`, d: `parcial; ${brl(e.aberta.parcelas_contratadas)} já contratados` }
+                 : { v: brl(f.parcelas_novas), rot: "Parcelas novas", d: "compras parceladas no mês" },
+      ])}
+    </section>
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Por natureza</h2>${segCard("sel-nat", [["mes", mesCurto(e.edicao)], ["12m", "12m"]], selMes.nat)}</div>
+      <div class="card">
+        ${capsulas(nat.map((n) => {
+          const d = n.valor - n.media_12m;
+          return { rot: n.rotulo, v: n[campo], txt: pctAbs((n[campo] / totNat) * 100), cor: COR_NAT[n.id] || "var(--tint)", destaque: n.id === "compressivel",
+            valor: brlK(n[campo]), delta: selMes.nat === "mes" ? brlD(d) : "", deltaCls: clsGasto(d) };
+        }))}
+      </div>
+      <p class="rodape-secao">${selMes.nat === "mes" ? "Embaixo, a diferença contra a média de 12 meses. " : ""}Compressível (delivery, refeições, online, vestuário, lazer, casa) é a alavanca; educação e saúde ficam protegidas.</p>
+    </section>
+
+    ${comTeto.length ? `<section class="secao">
+      <div class="secao-cab"><h2>Tetos</h2>${segCard("sel-teto", [["12m", "12m"], ["mes", mesCurto(e.edicao)]], selMes.teto)}</div>
+      <div class="card">
+        ${ranking(comTeto.map((c) => ({ k: c.nome, rot: c.nome, sub: `teto ${brl(c.teto)}`, v: vTeto(c), ref: c.teto, txt: brl(vTeto(c)), estado: vTeto(c) > c.teto ? "acima" : "dentro" })), { refRot: "teto" })}
+      </div>
+      <p class="rodape-secao num">${acimaTeto.length ? `${acimaTeto.length} de ${comTeto.length} acima do teto, somando ${brl(excesso)}/mês de excesso.` : "Todas dentro do teto."} A marca é o teto do documento base; toque para ver os 12 meses.</p>
+    </section>` : ""}
+
+    ${rodape(e)}`;
+
+  ligar(el, "sel-nat", (k) => { selMes.nat = k; telaMes(el, e); });
+  ligar(el, "sel-teto", (k) => { selMes.teto = k; telaMes(el, e); });
+  ligarIr(el);
+  $$(".rk[data-k]", el).forEach((b) => b.addEventListener("click", () => sheetCategoria(e, b.dataset.k)));
+  $$("[data-mot]", el).forEach((b) => b.addEventListener("click", () => sheetMotivos(e, b.dataset.mot)));
+}
+
+/** Linha de ação para a meta do próximo mês, no Mês e no Agora. */
+function acaoLinhaMeta(e, prox) {
+  const meta = metaDe(e, prox), desde = desdeDe(e, prox);
+  const parc = (e.parcelas_futuras || []).find((p) => p.mes === prox)?.valor || 0;
+  return `<div class="card" style="margin-top:12px">${acaoLinha({
+    titulo: `Meta de ${mesCurto(prox)}: ${brl(meta)}`,
+    texto: `${desde ? `Definida por você (vale desde ${mesCurto(desde)}).` : "Ainda é a meta do plano."} ${brl(parc)} já contratados; sobram ${brl(Math.max(0, meta - parc))} para gasto novo.`,
+    botao: "Ajustar", ir: "cartao", sub: "orcamento" })}</div>`;
+}
+
+function prevMes(am) { const [a, m] = am.split("-").map(Number); return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, "0")}`; }
+
+function sheetCategoria(e, nome) {
+  const hist = fechados(e).slice(-12).map((s) => ({ mes: s.mes, v: e.categorias_mes?.[s.mes]?.[nome] ?? 0 }));
+  const cat = e.categorias.find((c) => c.nome === nome);
+  abrirSheet(nome, `
+    <div class="card">
+      <div class="ponte num" style="border:0;margin:0;padding:0">
+        <div><span>${mesCurto(e.edicao)}</span><b>${brl(cat.valor)}</b></div>
+        <div><span>Média 12m</span><b>${brl(cat.media_12m)}</b></div>
+        <div><span>Teto</span><b>${cat.teto ? brl(cat.teto) : "—"}</b></div>
+      </div>
+      <div class="grafico" id="g-cat"></div>
+      <div class="leitura" id="l-cat"></div>
+    </div>
+    <p class="rodape-secao">Últimos 12 meses de fatura fechada.${e.categorias_mes ? "" : " Histórico por categoria ausente nesta edição."}</p>`,
+    (sh) => barras($("#g-cat", sh), hist.map((h) => ({ rotulo: mesCurto(h.mes), partes: [{ v: h.v, cor: "var(--serie-1)" }] })), {
+      meta: cat.teto, metaRotulo: "teto", fmtEixo: kEixo, altura: 170, aria: `Gasto mensal em ${nome}`,
+      aoSelecionar: (i) => { $("#l-cat", sh).innerHTML = `<div class="quando">${mesLongo(hist[i].mes)}</div><div class="linhas num"><span><b>${brl(hist[i].v)}</b></span>${cat.teto ? `<span class="${hist[i].v > cat.teto ? "neg" : "pos"}">${brlD(hist[i].v - cat.teto)} vs teto</span>` : ""}</div>`; },
+    }));
+}
+
+/** Sheet "Por que": composição, categorias que mais mudaram, maiores lançamentos e o que teria fechado. */
+function sheetMotivos(e, ym) {
+  const m = motivosMes(e, ym); if (!m) return;
+  const linhaCat = (d) => `<div class="cel"><div class="principal"><div class="t">${esc(d.nome)}</div><div class="d num">média ${brl(d.media)}${d.teto ? ` · teto ${brl(d.teto)}` : ""}</div></div><div class="direita num">${brl(d.valor)}<div class="d ${clsGasto(d.delta)}">${brlD(d.delta)}</div></div></div>`;
+  abrirSheet(`${m.atingiu ? "Atingiu" : "Não atingiu"} · ${mesLongo(ym)}`, `
+    <div class="card">
+      <div class="ponte num" style="border:0;margin:0;padding:0">
+        <div><span>Fatura</span><b>${brl(m.fatura)}</b></div>
+        <div><span>Meta do mês</span><b>${brl(m.meta)}</b></div>
+        <div><span>${m.atingiu ? "Folga" : "Passou"}</span><b class="${m.atingiu ? "pos" : "neg"}">${brl(Math.abs(m.gap))}</b></div>
+      </div>
+      <p class="rodape-secao" style="margin:10px 0 0">Gasto novo ${brl(m.novo)} + parcelas de meses anteriores ${brl(m.parc)}.${m.mediaFat ? ` Média dos 12 meses anteriores: ${brl(m.mediaFat)}.` : ""}</p>
+    </div>
+    ${!m.atingiu ? (m.fecharia.length
+      ? callout(m.faltaMesmoNaMedia ? "Voltar à média não basta." : "O que teria fechado.", m.faltaMesmoNaMedia
+        ? `Mesmo com as categorias que subiram de volta à média, faltariam ${brl(m.faltaMesmoNaMedia)}${m.mediaFat ? `: a média dos 12 meses anteriores (${brl(m.mediaFat)}) já passa desta meta` : ""}. O ajuste é de nível, não de um mês.`
+        : `Gastar na média em ${m.fecharia.map((d) => `${esc(d.nome)} (${brlD(-d.reducao)})`).join(" e ")} fecharia a meta.`, "warn")
+      : callout("Sem categoria fora da curva.", "Nenhuma categoria subiu além da média: o nível de gasto inteiro está acima desta meta.", "warn"))
+      : callout("Fechou dentro da meta.", m.abaixo.length ? `Ajudaram: ${m.abaixo.slice(0, 3).map((d) => `${esc(d.nome)} ${brlD(d.delta)}`).join(", ")} contra a média.` : "Gasto em linha com a média.", "bom")}
+    ${m.acima.length ? `<div class="secao-cab" style="margin:18px 4px 8px"><h2 style="font:var(--t-headline)">Subiram contra a média</h2></div><div class="lista">${m.acima.slice(0, 5).map(linhaCat).join("")}</div>` : ""}
+    ${m.abaixo.length ? `<div class="secao-cab" style="margin:18px 4px 8px"><h2 style="font:var(--t-headline)">Caíram contra a média</h2></div><div class="lista">${m.abaixo.slice(0, 3).map(linhaCat).join("")}</div>` : ""}
+    ${m.maiores.length ? `<div class="secao-cab" style="margin:18px 4px 8px"><h2 style="font:var(--t-headline)">Maiores lançamentos</h2></div>
+      <div class="lista">${m.maiores.slice(0, 5).map((x) => `<div class="cel"><div class="principal"><div class="t">${esc(String(x.t).replace(/\s*-\s*Parcela \d+\/\d+$/i, ""))}</div>${x.parcela ? `<div class="d">parcela ${esc(x.parcela)}</div>` : ""}</div><div class="direita num">${brl(x.v)}</div></div>`).join("")}</div>` : ""}
+    <p class="rodape-secao">Média = 12 meses anteriores ao mês. Lançamentos lidos do CSV da fatura na nuvem.</p>`);
+}
+
+// =====================================================================
+// Orçamento: meta do próximo mês, placar e mês a mês com motivos
+// =====================================================================
+const selOrc = { janela: 12 };
+
+function telaOrcamento(el, e) {
+  const prox = proximoMes(e), metasCfg = metasCartao(e);
+  const meta = metaDe(e, prox), desde = desdeDe(e, prox);
+  const parc = (e.parcelas_futuras || []).find((p) => p.mes === prox)?.valor || 0;
+  const fech = fechados(e), ult12 = fech.slice(-12);
+  const consumoMedio = ult12.reduce((a, s) => a + consumoNovo(s), 0) / (ult12.length || 1);
+  const livre = Math.max(0, meta - parc), corte = Math.max(0, consumoMedio - livre);
+  const linhas = (selOrc.janela ? fech.slice(-selOrc.janela) : fech).map((s) => motivosMes(e, s.mes));
+  const ating = linhas.filter((m) => m.atingiu).length;
+  // Sequência atual (a partir do mês mais recente)
+  let seq = 0; for (let i = linhas.length - 1; i >= 0 && linhas[i].atingiu === linhas[linhas.length - 1].atingiu; i--) seq++;
+  const ultimaAtingiu = linhas[linhas.length - 1]?.atingiu;
+  const presets = [
+    { k: "manter", rot: "Manter", v: meta },
+    { k: "m5", rot: "−5%", v: Math.round((meta * 0.95) / 50) * 50 },
+    { k: "m10", rot: "−10%", v: Math.round((meta * 0.9) / 50) * 50 },
+    { k: "plano", rot: `Plano ${brlK(metasCfg.plano)}`, v: metasCfg.plano },
+    ...(metasCfg.piso ? [{ k: "piso", rot: `Piso ${brlK(metasCfg.piso)}`, v: metasCfg.piso }] : []),
+  ];
+
+  el.innerHTML = `
+    <div class="card heroi">
+      <div class="rotulo">Meta de ${mesLongo(prox)}</div>
+      <div class="meta-editor">
+        <button class="passo-btn" data-passo="-250" aria-label="Diminuir R$ 250">−</button>
+        <div class="valor num" id="meta-valor">${brl(meta)}</div>
+        <button class="passo-btn" data-passo="250" aria-label="Aumentar R$ 250">+</button>
+      </div>
+      <div class="delta" style="color:var(--label-2)">${desde ? `Definida por você em ${mesCurto(desde)}; vale até você mudar.` : `Meta do plano (${brl(metasCfg.plano)} até ${mesCurto(metasCfg.prazo)}). Ajuste para ir comprimindo.`}</div>
+      <div class="chips-linha">${presets.map((p) => `<button class="chip-btn ${p.v === meta && p.k !== "manter" ? "ativo" : ""}" data-preset="${p.v}">${esc(p.rot)}</button>`).join("")}</div>
+      <div class="ponte num">
+        <div><span>Já contratado</span><b>${brl(parc)}</b></div>
+        <div><span>Livre p/ novo</span><b class="pos">${brl(livre)}</b></div>
+        <div><span>Corte vs média</span><b class="${corte > 0 ? "neg" : "pos"}">${corte > 0 ? brl(corte) : "nenhum"}</b></div>
+      </div>
+    </div>
+    ${corte > 0
+      ? `<div class="card" style="margin-top:12px">${acaoLinha({ titulo: `Cortar ${brl(corte)} do gasto novo (${pctAbs((corte / consumoMedio) * 100)})`, texto: `Seu gasto novo médio é ${brl(consumoMedio)}/mês. Para caber em ${brl(meta)} em ${mesCurto(prox)}, o gasto novo precisa ficar em ${brl(livre)}.`, botao: "Simular", ir: "cartao", sub: "simular" })}</div>`
+      : callout("A meta cabe no ritmo atual.", `O gasto novo médio (${brl(consumoMedio)}) já cabe nos ${brl(livre)} livres. Dá para comprimir mais.`, "bom")}
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Placar</h2>${segCard("sel-jan", [["12", "12m"], ["0", "Tudo"]], String(selOrc.janela))}</div>
+      <div class="card placar">
+        ${anel(linhas.length ? ating / linhas.length : 0, { tam: 64, traco: 6, cor: "var(--bom)", rotulo: "Meses que atingiram a meta", texto: `${ating}/${linhas.length}` })}
+        <div><div class="placar-t">${ating === 0 ? "Nenhum mês dentro da meta" : `${ating} de ${linhas.length} meses dentro da meta`}</div>
+          <div class="placar-d num">${!linhas.length ? "Sem fatura fechada ainda." : ultimaAtingiu ? `Atingiu nos últimos ${seq} ${seq === 1 ? "mês" : "meses"}.` : `${seq} ${seq === 1 ? "mês seguido" : "meses seguidos"} acima da meta.`}${ating < linhas.length ? ` Passou em média ${brl(linhas.filter((m) => !m.atingiu).reduce((a, m) => a + m.gap, 0) / (linhas.length - ating))} quando não atingiu.` : ""}</div></div>
+      </div>
+    </section>
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Fatura contra a meta do mês</h2></div>
+      <div class="card">
+        <div class="grafico" id="g-orc"></div>
+        <div class="leitura" id="l-orc"></div>
+        <div class="legenda"><span><i style="background:var(--serie-1)"></i>Gasto novo</span><span><i style="background:var(--serie-neutra)"></i>Parcelas antigas</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div>
+      </div>
+    </section>
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Mês a mês</h2><span class="acessorio">toque para o porquê</span></div>
+      <div class="lista">
+        ${linhas.slice().reverse().map((m) => `<button class="cel" data-mot="${m.ym}">
+          <div class="principal"><div class="t">${mesCurto(m.ym)} <span class="chip ${m.atingiu ? "pos" : "neg"}">${m.atingiu ? "atingiu" : `+${brl(m.gap)}`}</span></div>
+            <div class="d">${esc(motivoCurto(m))}</div></div>
+          <div class="direita num">${brl(m.fatura)}<div class="d">meta ${brl(m.meta)}</div></div></button>`).join("")}
+      </div>
+      <p class="rodape-secao">Cada mês é julgado pela meta que valia para ele. Mudar a meta agora não reescreve o passado.</p>
+    </section>`;
+
+  const atual = () => metaDe(e, prox);
+  $$("[data-passo]", el).forEach((b) => b.addEventListener("click", () => { definirMeta(e, prox, atual() + +b.dataset.passo); telaOrcamento(el, e); }));
+  $$("[data-preset]", el).forEach((b) => b.addEventListener("click", () => { definirMeta(e, prox, +b.dataset.preset); telaOrcamento(el, e); }));
+  $$("[data-mot]", el).forEach((b) => b.addEventListener("click", () => sheetMotivos(e, b.dataset.mot)));
+  ligar(el, "sel-jan", (k) => { selOrc.janela = +k; telaOrcamento(el, e); });
+  ligarIr(el);
+
+  // Gráfico: meses fechados + o próximo mês (só o que já está contratado), meta em degraus.
+  const itens = linhas.map((m) => ({ mes: m.ym, novo: m.novo, parc: m.parc, meta: m.meta, fechado: true }))
+    .concat([{ mes: prox, novo: 0, parc, meta, fechado: false }]);
+  const n = itens.length;
+  barras($("#g-orc", el), itens.map((x) => ({ rotulo: mesCurto(x.mes), estilo: x.fechado ? "cheia" : "projecao", partes: [{ v: x.parc, cor: CORES.rigida }, { v: x.novo, cor: CORES.novo }] })), {
+    metasItens: itens.map((x) => x.meta), metaRotulo: "meta", fmtEixo: kEixo, aria: "Fatura de cada mês contra a meta daquele mês",
+    marcarRotulos: n > 14 ? [0, Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1] : [0, Math.floor((n - 1) / 2), n - 1],
+    selecionado: Math.max(0, n - 2),
+    aoSelecionar: (i) => {
+      const x = itens[i], t = x.parc + x.novo;
+      $("#l-orc", el).innerHTML = x.fechado
+        ? `<div class="quando">${mesLongo(x.mes)}</div><div class="linhas num"><span><b>${brl(t)}</b></span><span>meta ${brl(x.meta)}</span><span class="${clsGasto(t - x.meta)}">${t > x.meta ? `passou ${brl(t - x.meta)}` : `folga ${brl(x.meta - t)}`}</span></div>`
+        : `<div class="quando">${mesLongo(x.mes)} · próxima fatura</div><div class="linhas num"><span><b>${brl(x.parc)}</b> já contratados</span><span>meta ${brl(x.meta)}</span><span class="pos">${brl(Math.max(0, x.meta - x.parc))} livres</span></div>`;
+    },
+  });
+}
+
+// =====================================================================
+// Parcelas
+// =====================================================================
+const selParc = { filtro: "ate", todos: false };
+
+function telaParcelas(el, e) {
+  const fut = e.parcelas_futuras || [];
+  const janelaMeta = fut.filter((p) => p.mes > e.edicao && p.mes <= e.meta.prazo);
+  const ini = janelaMeta.reduce((a, p) => (!a || p.valor > a.valor ? p : a), null) || fut[0];
+  const fimAno = fut.find((p) => p.mes === e.meta.prazo);
+  const libera = ini && fimAno ? ini.valor - fimAno.valor : null;
+  const prox = fut.find((p) => p.mes > e.edicao) || null;
+  const metaProx = metaDe(e, prox?.mes || proximoMes(e));
+  const grupos = {};
+  for (const r of e.recorrentes || []) {
+    const faltam = Math.max(0, difMeses(e.edicao, r.fim)); if (!faltam) continue;
+    const k = `${r.estabelecimento}|${r.fim}`;
+    (grupos[k] ||= { ...r, valor: 0, n: 0, faltam }).valor += r.valor; grupos[k].n += 1;
+  }
+  const rec = Object.values(grupos).sort((a, b) => a.fim.localeCompare(b.fim) || b.valor - a.valor);
+  const ate = rec.filter((r) => r.fim <= e.meta.prazo), depois = rec.filter((r) => r.fim > e.meta.prazo);
+  if (!depois.length && selParc.filtro === "depois") selParc.filtro = "ate";
+  const lista = depois.length ? (selParc.filtro === "ate" ? ate : selParc.filtro === "depois" ? depois : rec) : rec;
+  const visiveis = selParc.todos ? lista : lista.slice(0, 6);
+  const soma = (xs) => xs.reduce((s, r) => s + r.valor, 0);
+  const nCompras = rec.reduce((s, r) => s + r.n, 0);
+
+  el.innerHTML = `
+    <div class="card heroi">
+      <div class="rotulo">Já contratado para ${mesCurto(prox?.mes || proximoMes(e))}</div>
+      <div class="valor num">${prox ? brl(prox.valor) : brl(0)}</div>
+      <div class="delta num"><span class="pos">${brl(Math.max(0, metaProx - (prox?.valor || 0)))}</span> <span style="color:var(--label-2)">livres para gasto novo dentro da meta de ${brl(metaProx)}</span></div>
+      ${libera > 0 ? `<div class="delta num" style="color:var(--label-2);margin-top:4px">Parcelas caem do pico de ${brl(ini.valor)} em ${mesNome(ini.mes)} para ${brl(fimAno.valor)} em ${mesNome(fimAno.mes)}: libera ${brl(libera)}/mês.</div>` : ""}
+      <div class="grafico" id="g-cauda"></div>
+      <div class="leitura" id="l-cauda"></div>
+    </div>
+    ${callout("A folga só vira redução", "se não virar consumo novo. Faturas futuras trazem só o que já foi parcelado: não são projeção de gasto.", "tint")}
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Parcelamentos</h2><span class="acessorio">${nCompras} compras · ${rec.length} lojas</span></div>
+      ${depois.length ? chips("sel-parc", [{ k: "ate", rot: `Até ${mesCurto(e.meta.prazo)}`, n: ate.length }, { k: "depois", rot: "Depois", n: depois.length }, { k: "todas", rot: "Todas", n: rec.length }], selParc.filtro) : ""}
+      <div class="lista">
+        ${visiveis.map((r) => `<div class="cel"><div class="principal"><div class="t">${esc(r.estabelecimento)}${r.n > 1 ? ` <span class="chip">${r.n} compras</span>` : ""}</div>
+          <div class="d">${esc(r.categoria)} · faltam ${r.faltam} de ${r.total} · até ${mesCurto(r.fim)}</div></div>
+          <div class="direita num">${brl(r.valor)}<div class="d">por mês</div></div></div>`).join("") || `<div class="cel"><div class="principal"><div class="t">Nada neste filtro</div></div></div>`}
+        ${lista.length > 6 ? `<button class="mais-btn" id="parc-mais">${selParc.todos ? "Mostrar menos" : `Mostrar todos (${lista.length})`}</button>` : ""}
+      </div>
+      <p class="rodape-secao num">${!depois.length ? `Todas terminam até ${mesCurto(e.meta.prazo)}: é daqui que vem a folga.` : selParc.filtro === "ate" ? `Terminam até ${mesCurto(e.meta.prazo)}: é daqui que vem a folga.` : selParc.filtro === "depois" ? `Seguem depois de ${mesCurto(e.meta.prazo)}: continuam pesando em ${+e.meta.prazo.slice(0, 4) + 1}.` : "Ordenado pela data de término."} Valores por mês de cada compra; a soma no tempo está no gráfico acima.</p>
+    </section>
+
+    ${(e.diversos_top || []).length ? `<section class="secao">
+      <div class="secao-cab"><h2>Sem categoria</h2><span class="acessorio">acumulado</span></div>
+      <div class="card">
+        ${acaoLinha({ titulo: `${e.diversos_top.length} estabelecimentos em Diversos`, texto: e.diversos_top.slice(0, 3).map((d) => `${d.estabelecimento} ${brl(d.valor)}`).join(" · "), impacto: brl(soma(e.diversos_top.map((d) => ({ valor: d.valor })))), impactoRot: "acumulado sem categoria", botao: "Classificar", ir: "decisoes", sub: "cartao" })}
+      </div>
+      <p class="rodape-secao">Nada é reclassificado sem a sua confirmação.</p>
+    </section>` : ""}`;
+
+  ligar(el, "sel-parc", (k) => { selParc.filtro = k; selParc.todos = false; telaParcelas(el, e); });
+  $("#parc-mais", el)?.addEventListener("click", () => { selParc.todos = !selParc.todos; telaParcelas(el, e); });
+  ligarIr(el);
+  if (!fut.length) { $("#g-cauda", el).innerHTML = `<p class="rodape-secao" style="margin:8px 0 0">Nenhuma parcela futura contratada.</p>`; return; }
+  barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.valor, cor: p.mes <= e.meta.prazo ? CORES.rigida : "var(--fill)" }] })), {
+    fmtEixo: kEixo, altura: 160, aria: "Parcelas já contratadas por fatura futura",
+    marcarRotulos: fut.map((_, i) => i).filter((i) => i % 2 === 0),
+    selecionado: Math.max(0, fut.indexOf(fimAno ?? fut[0])),
+    aoSelecionar: (i) => { const mt = metaDe(e, fut[i].mes); $("#l-cauda", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(fut[i].mes)}</div><div class="linhas num"><span><b>${brl(fut[i].valor)}</b> já contratados</span><span style="color:var(--label-2)">${brl(Math.max(0, mt - fut[i].valor))} livres na meta de ${brl(mt)}</span></div>`; },
+  });
+}
+
+// =====================================================================
+// Simular: cortes por categoria contra a meta de cada mês
+// =====================================================================
+// Fatura projetada(m) = parcelas já contratadas(m) + consumo novo simulado.
+// Consumo novo simulado = média 12m do consumo novo − média das compressíveis + valores escolhidos.
+// Premissa explícita: nenhuma parcela nova. É simulação, não previsão.
+function baseSimulacao(e) {
+  const fech = fechados(e).slice(-12);
+  const consumoBase = fech.reduce((s, x) => s + consumoNovo(x), 0) / (fech.length || 1);
+  const cats = (e.categorias || []).filter((c) => c.teto);
+  const fixo = Math.max(0, consumoBase - cats.reduce((s, c) => s + c.media_12m, 0));
+  return { consumoBase, cats, fixo };
+}
+/** Projeção do próximo mês com os ajustes salvos no Simular (ou a média). Usada no Agora. */
+export function projecaoPlano(e) {
+  const { cats, fixo } = baseSimulacao(e);
+  const salvo = ler(`cartao:plano:${e.edicao}`) || {};
+  const consumo = fixo + cats.reduce((s, c) => s + (salvo[c.nome] ?? c.media_12m), 0);
+  const mes = proximoMes(e);
+  const parc = (e.parcelas_futuras || []).find((p) => p.mes === mes)?.valor || 0;
+  return { mes, total: consumo + parc, consumo, parc, meta: metaDe(e, mes), ajustado: Object.keys(salvo).length > 0 };
+}
+
+function telaSimular(el, e) {
+  const { consumoBase, cats, fixo } = baseSimulacao(e);
+  const chave = `cartao:plano:${e.edicao}`;
+  const salvo = ler(chave) || {};
+  const val = Object.fromEntries(cats.map((c) => [c.nome, salvo[c.nome] ?? c.media_12m]));
+  const preAtivo = cats.every((c) => Math.abs(val[c.nome] - c.media_12m) < 50) ? "media" : cats.every((c) => val[c.nome] === c.teto) ? "teto" : null;
+  const contratadas = Object.fromEntries((e.parcelas_futuras || []).map((p) => [p.mes, p.valor]));
+  const meses = [];
+  for (let m = proximoMes(e), i = 0; i < 4; m = somaMeses(m, 1), i++) meses.push(m);
+  const alvo = meses[0];                              // o herói é o próximo mês, contra a meta dele
+  const metaAlvo = metaDe(e, alvo);
+  const maxCat = (c) => Math.ceil(Math.max(c.media_12m * 1.3, c.teto * 2, 500) / 50) * 50;
+
+  el.innerHTML = `
+    <div class="card heroi">
+      <div class="rotulo">Fatura projetada de ${mesCurto(alvo)}</div>
+      <div class="valor num" id="pl-valor"></div>
+      <div class="delta num" id="pl-delta"></div>
+      <div class="meter"><div class="trilho"><div class="enche" id="pl-enche"></div><div class="marca" id="pl-marca"></div></div>
+        <div class="legenda num"><span>Meta de ${mesCurto(alvo)}: ${brl(metaAlvo)}</span><span id="pl-gap"></span></div></div>
+      <div class="ponte num">
+        <div><span>Gasto novo</span><b id="pl-consumo"></b></div>
+        <div><span>Economia/mês</span><b id="pl-eco"></b></div>
+        <div><span>Cabe na meta</span><b id="pl-teto"></b></div>
+      </div>
+    </div>
+    <div id="pl-acao"></div>
+    <p class="rodape-secao">"Cabe na meta" é o máximo de gasto novo em ${mesCurto(alvo)} que ainda fecha em ${brl(metaAlvo)}, dadas as parcelas já contratadas. A meta vem da aba Orçamento.</p>
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Próximos meses</h2><span class="acessorio">simulação</span></div>
+      <div class="card"><div class="grafico" id="g-plano"></div><div class="leitura" id="l-plano"></div>
+        <div class="legenda"><span><i style="background:var(--serie-1)"></i>Gasto novo simulado</span><span><i style="background:var(--serie-neutra)"></i>Parcelas contratadas</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div></div>
+    </section>
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Gasto por mês</h2>
+        <div class="seg compacto" role="group" aria-label="Pré-ajustes"><button data-pre="media" aria-selected="${preAtivo === "media"}">Média</button><button data-pre="teto" aria-selected="${preAtivo === "teto"}">Tetos</button></div></div>
+      <div class="lista">
+        ${cats.map((c) => `<div class="cel controle">
+          <div class="principal"><div class="t">${esc(c.nome)}</div><div class="d num">média ${brl(c.media_12m)} · teto ${brl(c.teto)}</div></div>
+          <div class="direita num"><b data-v="${esc(c.nome)}"></b><div class="d" data-d="${esc(c.nome)}"></div></div>
+          <div class="slider"><input type="range" min="0" max="${maxCat(c)}" step="50" value="${Math.round(val[c.nome] / 50) * 50}" style="--p:${((Math.min(val[c.nome], maxCat(c)) / maxCat(c)) * 100).toFixed(1)}%" data-cat="${esc(c.nome)}" aria-label="Gasto mensal com ${esc(c.nome)}">
+            <i class="marca-teto" style="left:calc(14px + (100% - 28px) * ${(c.teto / maxCat(c)).toFixed(4)})" title="teto"></i></div>
+        </div>`).join("")}
+      </div>
+      <p class="rodape-secao num">Demais gastos novos fixados na média de 12 meses (${brl(fixo)}/mês). Supõe nenhuma parcela nova. Os ajustes ficam salvos neste aparelho.</p>
+    </section>`;
+
+  let sel = 0;
+  const calc = () => {
+    const consumo = fixo + cats.reduce((s, c) => s + val[c.nome], 0);
+    return { consumo, proj: meses.map((m) => ({ mes: m, parc: contratadas[m] || 0, novo: consumo, meta: metaDe(e, m) })) };
+  };
+  const atualizar = (redesenhar = true) => {
+    const { consumo, proj } = calc();
+    const fim = proj[0];
+    const total = fim.parc + fim.novo, gap = total - metaAlvo, escala = Math.max(total, metaAlvo) * 1.08;
+    $("#pl-valor", el).textContent = brl(total);
+    $("#pl-delta", el).innerHTML = `<span class="${clsGasto(total - e.fatura.media_12m)}">${brlD(total - e.fatura.media_12m)}</span> <span style="color:var(--label-2)">vs média 12m</span>`;
+    const enche = $("#pl-enche", el); enche.style.width = (total / escala) * 100 + "%"; enche.className = "enche " + (gap > 0 ? "acima" : "dentro");
+    $("#pl-marca", el).style.left = (metaAlvo / escala) * 100 + "%";
+    $("#pl-gap", el).innerHTML = `<span class="${gap > 0 ? "neg" : "pos"}">${gap > 0 ? brl(gap) + " acima" : brl(-gap) + " abaixo"}</span>`;
+    $("#pl-consumo", el).textContent = brl(consumo);
+    const eco = consumoBase - consumo;
+    $("#pl-eco", el).innerHTML = `<span class="${eco > 0 ? "pos" : eco < 0 ? "neg" : ""}">${brl(eco)}</span>`;
+    $("#pl-teto", el).textContent = brl(Math.max(0, metaAlvo - fim.parc));
+    $("#pl-acao", el).innerHTML = sugestao(gap);
+    $("#pl-aplicar", el)?.addEventListener("click", aplicarSugestao);
+    cats.forEach((c) => {
+      $(`[data-v="${CSS.escape(c.nome)}"]`, el).textContent = brl(val[c.nome]);
+      const d = val[c.nome] - c.media_12m, dEl = $(`[data-d="${CSS.escape(c.nome)}"]`, el);
+      dEl.textContent = d === 0 ? "na média" : brlD(d); dEl.className = "d " + clsGasto(d);
+    });
+    if (redesenhar) desenhar(proj);
+  };
+  const desenhar = (proj) => barras($("#g-plano", el), proj.map((p) => ({
+    rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.parc, cor: CORES.rigida }, { v: p.novo, cor: CORES.novo }],
+  })), {
+    metasItens: proj.map((p) => p.meta), metaRotulo: "meta", fmtEixo: kEixo, altura: 180, aria: "Fatura projetada por mês contra a meta de cada mês", selecionado: sel,
+    marcarRotulos: proj.map((_, i) => i),
+    aoSelecionar: (i) => {
+      sel = i; const p = proj[i], t = p.parc + p.novo;
+      $("#l-plano", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(p.mes)} · projetada</div>
+        <div class="linhas num"><span><b>${brl(t)}</b></span><span class="${clsGasto(t - p.meta)}">${brlD(t - p.meta)} vs meta de ${brl(p.meta)}</span><span style="color:var(--label-2)">${brl(p.parc)} contratados</span></div>`;
+    },
+  });
+
+  // Menor conjunto de cortes até o teto (maior excesso primeiro) que fecha o gap do mês.
+  let cortes = [];
+  function sugestao(gap) {
+    if (gap <= 0) return callout(`${mesCurto(alvo)} fecha na meta.`, `Sobram ${brl(-gap)} de folga com este plano. Dá para comprimir a meta na aba Orçamento.`, "bom");
+    cortes = []; let falta = gap;
+    for (const c of cats.slice().sort((a, b) => (val[b.nome] - b.teto) - (val[a.nome] - a.teto))) {
+      const exc = val[c.nome] - c.teto; if (exc <= 0 || falta <= 0) continue;
+      const corte = Math.min(exc, Math.ceil(falta / 50) * 50); cortes.push({ c, corte }); falta -= corte;
+    }
+    if (!cortes.length) return callout(`Faltam ${brl(gap)}/mês.`, "As compressíveis já estão no teto: o ajuste tem de vir dos demais gastos.", "warn");
+    const txt = cortes.map(({ c, corte }) => `${esc(c.nome)} −${brl(corte)}`).join(", ");
+    return `<div class="callout warn"><b>Faltam ${brl(gap)}/mês.</b> ${falta > 0 ? `Mesmo com tudo no teto ainda faltariam ${brl(falta)}. Cortes até o teto: ` : "Fecha a meta cortando: "}${txt}.
+      <div style="margin-top:8px"><button class="btn-acao-sec" id="pl-aplicar">Aplicar</button></div></div>`;
+  }
+  function aplicarSugestao() {
+    cortes.forEach(({ c, corte }) => { val[c.nome] = Math.max(0, val[c.nome] - corte); });
+    $$('input[type="range"]', el).forEach((r) => { r.value = val[r.dataset.cat]; pintar(r); });
+    $$("[data-pre]", el).forEach((x) => x.setAttribute("aria-selected", "false"));
+    salvar(); atualizar(true);
+  }
+
+  const salvar = () => gravar(chave, val);
+  const pintar = (r) => r.style.setProperty("--p", (r.value / r.max) * 100 + "%");
+  $$('input[type="range"]', el).forEach((r) => {
+    r.addEventListener("input", () => { val[r.dataset.cat] = +r.value; pintar(r); atualizar(false); });
+    r.addEventListener("change", () => { salvar(); atualizar(true); $$("[data-pre]", el).forEach((x) => x.setAttribute("aria-selected", "false")); });
+  });
+  $$("[data-pre]", el).forEach((b) => b.addEventListener("click", () => {
+    cats.forEach((c) => { val[c.nome] = b.dataset.pre === "teto" ? c.teto : c.media_12m; });
+    $$('input[type="range"]', el).forEach((r) => { r.value = val[r.dataset.cat]; pintar(r); });
+    $$("[data-pre]", el).forEach((x) => x.setAttribute("aria-selected", x === b));
+    salvar(); atualizar(true);
+  }));
+  atualizar(true);
+}
+
+function rodape(e) {
+  return `<div class="rodape">
+    ${e.qualidade ? `<p><b>Qualidade de dados.</b> ${esc(e.qualidade)}</p>` : ""}
+    ${e.ressalva ? `<p>${esc(e.ressalva)}</p>` : ""}
+    <p>Gerado em ${esc(e.gerado_em)}${e.links?.pdf ? ` · <a href="${esc(e.links.pdf)}" target="_blank" rel="noopener">PDF</a>` : ""}</p>
+  </div>`;
+}
