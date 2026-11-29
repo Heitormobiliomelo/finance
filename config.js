@@ -4,7 +4,7 @@ window.FINANCAS_CONFIG = {
   VERSAO: "0.6.0",
 
   // "ID do cliente" OAuth (tipo Aplicativo da Web). Ver README, passo 2.
-  GOOGLE_CLIENT_ID: "COLE_AQUI.apps.googleusercontent.com",
+  GOOGLE_CLIENT_ID: "151143475731-vs1hrbcnqv7pn73v9tqjc9ken8b7hgoe.apps.googleusercontent.com",
 
   // Escopo "drive": o app precisa LER todo o histórico e ESCREVER os arquivos de entrada nas
   // pastas que já existem (com drive.file ele só enxergaria o que ele mesmo criou). App pessoal,
