@@ -165,5 +165,13 @@ async function receberCompartilhado() {
 }
 
 if ("serviceWorker" in navigator && !DEMO && location.protocol === "https:") {
-  navigator.serviceWorker.register("sw.js").catch(() => { });
+  // Versão nova publicada: o service worker novo assume e o app recarrega uma vez, já inteiro na versão nova.
+  // Na primeira instalação não há controlador anterior, então não recarrega.
+  const tinhaControlador = !!navigator.serviceWorker.controller;
+  let recarregou = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!tinhaControlador || recarregou) return;
+    recarregou = true; location.reload();
+  });
+  navigator.serviceWorker.register("sw.js").then((r) => r.update()).catch(() => { });
 }
