@@ -1,7 +1,7 @@
 // Configuração do app. Nada aqui é segredo: o Client ID OAuth é público por natureza
 // e só funciona nas origens autorizadas no Google Cloud Console.
 window.FINANCAS_CONFIG = {
-  VERSAO: "0.7.0",
+  VERSAO: "0.7.1",
 
   // "ID do cliente" OAuth (tipo Aplicativo da Web). Ver README, passo 2.
   GOOGLE_CLIENT_ID: "151143475731-vs1hrbcnqv7pn73v9tqjc9ken8b7hgoe.apps.googleusercontent.com",
@@ -91,10 +91,10 @@ window.FINANCAS_CONFIG = {
         "Abra o app do Nubank › Cartão de crédito.",
         "Entre na fatura FECHADA do mês (fecha todo dia 15).",
         "Toque em Exportar fatura e escolha CSV (colunas date, title, amount).",
-        "No celular, compartilhe o CSV com o app Finanças, ou toque em Enviar aqui na aba Dados.",
+        "No celular, compartilhe o CSV com o app Finanças, ou toque em Enviar arquivo aqui.",
       ],
       link: { rotulo: "Abrir o Nubank", url: "https://nubank.com.br/" },
-      direta: "Open Finance via Meu Pluggy (gratuito, uso pessoal) pode trazer a fatura sem upload. Ver Conexões.",
+      direta: "Com o Open Finance (Meu Pluggy) ativo, a fatura chega sozinha depois do dia 15 e você não precisa enviar nada. O envio manual é só o plano B. Ver Conexões.",
     },
     {
       id: "b3_mensal", face: "investimentos", nome: "Relatório consolidado mensal", origem: "B3", obrigatoria: true, buscaNome: "relatorio-consolidado-mensal",
@@ -107,7 +107,7 @@ window.FINANCAS_CONFIG = {
         "Entre na Área do Investidor da B3 com CPF e senha.",
         "Menu Relatórios › Mensal (Relatório consolidado mensal).",
         "Escolha o mês que acabou de fechar e baixe em Excel.",
-        "Compartilhe o .xlsx com o app Finanças ou envie pela aba Dados. Não renomeie: o nome da B3 já traz o mês.",
+        "Compartilhe o .xlsx com o app Finanças, toque em Enviar arquivo aqui ou salve em qualquer pasta do Drive (o app move para a certa). Não renomeie: o nome da B3 já traz o mês.",
       ],
       link: { rotulo: "Abrir a Área do Investidor", url: "https://www.investidor.b3.com.br/" },
       direta: "A B3 não libera API para pessoa física; só para empresas contratantes. O upload mensal continua sendo o caminho.",
@@ -122,7 +122,7 @@ window.FINANCAS_CONFIG = {
       passos: [
         "Área do Investidor da B3 › Extratos › Movimentação.",
         "Período: o mês que fechou. Baixe em Excel.",
-        "Só é preciso quando houve compra, venda, aporte ou resgate: é o que reconcilia as decisões registradas aqui.",
+        "Dispensável: o relatório consolidado já traz as negociações do mês, e é dele que sai a conferência da execução.",
       ],
       link: { rotulo: "Abrir a Área do Investidor", url: "https://www.investidor.b3.com.br/" },
     },
