@@ -7,6 +7,7 @@
 // Premissas = as variáveis que governam tudo acima; salvas em premissas.json no Drive (o Cowork lê).
 import { $, $$, esc, brl, brlD, brlK, pct, pctAbs, pp, cls, n1, mesCurto, mesLongo, ICONE, estado, CFG, abrirSheet, salvarConfig } from "./core.js";
 import { linhas } from "./charts.js";
+import { statusTxt } from "./adaptador.js";
 import { chips, segCard, ligar, ligarIr, ranking, acaoLinha, callout, brief, metricas } from "./ui.js";
 
 const SUBS = [["visao", "Visão"], ["acoes", "Ações"], ["rf", "Renda fixa"], ["global", "Global"], ["premissas", "Premissas"]];
@@ -99,7 +100,8 @@ function salvarPremissa(caminho, valor) {
   const s = JSON.parse(JSON.stringify(estado.config.premissas || {}));
   delete s.schema; delete s.atualizado_em;
   const [g, k] = caminho.split(".");
-  if (k) (s[g] ||= {})[k] = valor; else s[g] = valor;
+  if (valor === null) { if (k && s[g]) { delete s[g][k]; if (!Object.keys(s[g]).length) delete s[g]; } else delete s[g]; }   // volta ao padrão
+  else if (k) (s[g] ||= {})[k] = valor; else s[g] = valor;
   salvarConfig("premissas", s, "Premissa salva");
 }
 
@@ -166,6 +168,7 @@ function telaVisao(el, e) {
         <div><span>Rendimento</span><b class="${cls(p.rendimento_brl)}">${brl(p.rendimento_brl)}</b></div>
         <div><span>Aportes líquidos</span><b>${brl(p.fluxo_brl)}</b></div>
       </div>
+      ${e.fora_b3 && p.atual != null ? `<p class="rodape-secao num" style="margin:12px 0 0">Fora da B3, pelo Open Finance: ${brl(e.fora_b3.total)}, já sem dupla contagem. Somando, ${brl(p.atual + e.fora_b3.total)}.</p>` : ""}
     </div>
 
     ${(e.correcoes || []).length ? `<div class="lista" style="margin-top:12px"><details class="cel">
@@ -434,6 +437,8 @@ function telaAcoes(el, e) {
       <p class="rodape-secao">Trocas são 1 por 1, sem dinheiro novo em ações. ETF e BDR não entram nas trocas (sem isenção; ficam na aba Global). O report decide; o app mostra a conta.</p>
     </section>
 
+    ${teseHtml(e)}
+
     <section class="secao">
       <div class="secao-cab"><h2>Track record</h2>${segCard("sel-tr", [["12", "12m"], ["24", "24m"], ["36", "36m"], ["0", "Tudo"]], String(selAc.janela))}</div>
       ${tr ? `<div class="card">
@@ -488,8 +493,24 @@ function telaAcoes(el, e) {
     });
   }
 }
-// AGUARDANDO_<pessoa> = espera a sua resposta; AGUARDANDO_4T26 = espera um evento (tem dígito).
-const statusTxt = (s) => /^AGUARDANDO_/.test(s || "") ? (/\d/.test(s) ? `aguardando ${s.replace(/^AGUARDANDO_/, "").replace(/_/g, " ")}` : "aguardando você") : s === "EM_TESTE" ? "em teste" : String(s || "").replace(/_/g, " ").toLowerCase().replace(/\bnao\b/g, "não").replace(/^(\d)t(\d\d)/, "$1T$2");
+function teseHtml(e) {
+  const t = e.tese_info; if (!t) return "";
+  const delta = t.pontuacao != null && t.anterior != null ? t.pontuacao - t.anterior : null;
+  const resp = t.decisao ? estado.registro.investimentos[e.edicao]?.[t.decisao]?.valor : null;
+  return `<section class="secao">
+    <div class="secao-cab"><h2>Tese em teste</h2><span class="acessorio">${esc(t.nome)}</span></div>
+    <div class="card">
+      <div class="ponte num" style="border:0;margin:0;padding:0">
+        <div><span>Pontuação</span><b>${t.pontuacao ?? "n/d"}</b></div>
+        <div><span>Mês anterior</span><b>${t.anterior ?? "n/d"}${delta ? ` <small class="${cls(delta)}">(${delta > 0 ? "+" : "−"}${Math.abs(delta)})</small>` : ""}</b></div>
+        <div><span>Faixa</span><b style="font-size:15px">${esc((t.faixa || "n/d").replace(/\s*\(em teste\)/i, ""))}</b></div>
+      </div>
+      ${t.gatilho ? callout(t.aceso ? "Gatilho aceso na letra." : "Gatilho.", esc(t.gatilho), t.aceso ? "warn" : "tint") : ""}
+      ${t.proximo ? `<p class="rodape-secao" style="margin:10px 0 0"><b>Próximo evento.</b> ${esc(t.proximo)}</p>` : ""}
+      ${t.decisao ? `<div style="margin-top:12px">${resp ? `<span class="chip pos">Respondido: ${esc(resp)}</span>` : `<button class="btn-acao-sec" data-ir="decisoes" data-sub="investimentos:${esc(t.decisao)}">Decidir</button>`}</div>` : ""}
+    </div>
+  </section>`;
+}
 const naCart = (x, papel) => x.acoes.some((a) => a.papel === papel);
 
 function conclusaoTR(tr, sl) {
@@ -527,7 +548,7 @@ function efetividadeHtml(e, x) {
   });
   if (!neg.length) return "";
   return `<section class="secao"><div class="secao-cab"><h2>Negociações do mês</h2><span class="acessorio">execução × fechamento</span></div>
-    <div class="lista">${neg.map((n) => `<div class="cel"><div class="principal"><div class="t">${n.compra ? "Comprou" : "Vendeu"} ${esc(n.papel)} <span class="chip">cedo demais</span></div>
+    <div class="lista">${neg.map((n) => `<div class="cel"><div class="principal"><div class="t">${n.compra ? "Comprou" : "Vendeu"} ${esc(n.papel)} <span class="chip">sem veredicto ainda</span></div>
       <div class="d num">${n.qtd} a ${n.pm != null ? "R$ " + n.pm.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "n/d"} em ${esc(n.data)}${n.pAtual ? ` · fechou o mês a R$ ${n.pAtual.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : " · sem posição para comparar"}</div></div>
       <div class="direita num">${n.r != null ? `<span class="${cls(n.compra ? n.r : -n.r)}">${pct(n.r, 1)}</span><div class="d ${cls(n.rs)}">${brlD(n.rs)}</div>` : "n/d"}</div></div>`).join("")}</div>
     <p class="rodape-secao">Dias entre a execução e o fechamento do mês: um mês raramente decide. O report da próxima edição traz o veredicto com o contrafactual e o consenso.</p></section>`;
@@ -648,9 +669,9 @@ function telaRF(el, e) {
       <div class="lista num">
         ${limiteLinha("Crédito sem FGC", semFgc, pctTot(semFgc), P.limites.sem_fgc_max, "debêntures, CRI e CRA")}
         ${al.mcmv_brl != null ? limiteLinha("Fator MCMV", al.mcmv_brl, pctTot(al.mcmv_brl), P.limites.mcmv_max, "construtoras e crédito imobiliário") : ""}
-        <div class="cel"><div class="principal"><div class="t">Coberto pelo FGC</div><div class="d">${brl(comFgc)} · até R$ 250 mil por CPF e instituição</div></div><div class="direita">${pctAbs((comFgc / rfTot) * 100)}<div class="d">da RF</div></div></div>
+        <div class="cel"><div class="principal"><div class="t">Coberto por FGC ou FGCoop</div><div class="d">${brl(comFgc)} · até R$ 250 mil por CPF e instituição</div></div><div class="direita">${pctAbs((comFgc / rfTot) * 100)}<div class="d">da RF</div></div></div>
         <div class="cel"><div class="principal"><div class="t">Isento de IR</div><div class="d">${brl(isento)} · LCA, LCI, CRI, CRA</div></div><div class="direita">${pctAbs((isento / rfTot) * 100)}<div class="d">da RF</div></div></div>
-        ${maior ? `<div class="cel"><div class="principal"><div class="t">Maior título</div><div class="d">${esc(maior.ativo)}${maior.fgc && maior.valor > 250000 ? " · acima do limite do FGC" : maior.fgc ? " · dentro do FGC" : " · sem FGC"}</div></div><div class="direita">${pctAbs(pctTot(maior.valor), 1)}<div class="d">do total</div></div></div>` : ""}
+        ${maior ? `<div class="cel"><div class="principal"><div class="t">Maior título</div><div class="d">${esc(maior.ativo)}${maior.fgc && maior.valor > 250000 ? ` · acima do limite do ${fundo(maior.ativo)}` : maior.fgc ? ` · dentro do ${fundo(maior.ativo)}` : " · sem FGC"}</div></div><div class="direita">${pctAbs(pctTot(maior.valor), 1)}<div class="d">do total</div></div></div>` : ""}
         ${al.protecao_real_pct != null ? `<div class="cel"><div class="principal"><div class="t">Proteção real</div><div class="d">${brl(al.protecao_real_brl)} em IPCA+</div></div><div class="direita">${pctAbs(al.protecao_real_pct, 1)}<div class="d">do total</div></div></div>` : ""}
       </div>
     </section>
@@ -669,6 +690,7 @@ function telaRF(el, e) {
     ${rodape(e)}`;
   ligarIr(el);
 }
+const fundo = (ativo) => (/sicoob|sicredi|cresol|unicred|cooperativ/i.test(ativo) ? "FGCoop" : "FGC");
 const COR_RF = { pos: "var(--serie-3)", ipca: "var(--serie-1)", pre: "var(--serie-4)" };
 const limiteLinha = (t, v, p, max, d) => `<div class="cel"><div class="principal"><div class="t">${t} <span class="chip ${p > max ? "warn" : "pos"}">${p > max ? "acima do limite" : "dentro"}</span></div><div class="d">${brl(v)} · ${d} · limite ${pctAbs(max)}</div></div>
   <div class="direita">${pctAbs(p, 1)}</div><div class="barra faixa"><i style="width:${Math.min(100, (p / Math.max(max * 1.5, p)) * 100)}%"></i><b style="left:${(max / Math.max(max * 1.5, p)) * 100}%"></b></div></div>`;
@@ -765,7 +787,7 @@ const DEF = [
     { c: "limites.mcmv_max", rot: "Teto do fator MCMV", d: "construtoras e crédito imobiliário", passo: 1, min: 0, max: 40, fmt: "%" },
   ] },
   { g: "Execução", nota: "Como as trocas da aba Ações são calculadas.", itens: [
-    { c: "execucao.aporte_mensal", rot: "Aporte mensal", d: "vazio = média de 6 meses", passo: 500, min: 0, max: 100000, fmt: "R$", auto: true },
+    { c: "execucao.aporte_mensal", rot: "Aporte mensal", d: "", passo: 500, min: 0, max: 100000, fmt: "R$", auto: true },
     { c: "execucao.sem_aporte_acoes", rot: "Sem aporte em ações", d: "dinheiro novo só em renda fixa", tipo: "bool" },
     { c: "execucao.modo_troca", rot: "Quem pode sair", d: "", tipo: "opcoes", opcoes: [["saiu", "Saiu do consenso"], ["amplo", "Também sem voto"]] },
     { c: "execucao.teto_vendas", rot: "Teto de vendas de ações", d: "isenção de IR por mês", passo: 1000, min: 0, max: 100000, fmt: "R$" },
@@ -791,12 +813,13 @@ function telaPremissas(el, e) {
   const somaRV = P.alocacao.brasil + P.alocacao.eua + P.alocacao.china, somaRF = P.rf.ipca + P.rf.pre;
   const linha = (it) => {
     const v = it.c === "execucao.aporte_mensal" ? P.aporte : lerP(P, it.c);
-    const sub = [it.d, it.atual ? `hoje ${pctAbs(it.atual(x), 1)}` : "", it.auto && P.execucao.aporte_mensal == null ? "automático" : ""].filter(Boolean).join(" · ");
+    const sub = [it.d, it.atual ? `hoje ${pctAbs(it.atual(x), 1)}` : "", it.auto ? (P.execucao.aporte_mensal == null ? "automático: média de 6 meses de entradas na B3" : "definido por você") : ""].filter(Boolean).join(" · ");
     if (it.tipo === "bool") return `<div class="cel"><div class="principal"><div class="t">${it.rot}</div><div class="d">${esc(sub)}</div></div>
       <button class="switch" role="switch" aria-checked="${!!v}" data-bool="${it.c}" aria-label="${it.rot}"><i></i></button></div>`;
     if (it.tipo === "opcoes") return `<div class="cel empilha"><div class="principal"><div class="t">${it.rot}</div><div class="d">saiu = tinha voto e perdeu (método); sem voto = também quem nunca teve</div></div>
       <div class="seg compacto" role="group" aria-label="${it.rot}">${it.opcoes.map(([k, r]) => `<button data-opc="${it.c}" data-v="${k}" aria-selected="${v === k}">${r}</button>`).join("")}</div></div>`;
-    return `<div class="cel premissa"><div class="principal"><div class="t">${it.rot}</div>${sub ? `<div class="d num">${esc(sub)}</div>` : ""}</div>
+    const volta = it.auto && P.execucao.aporte_mensal != null ? ` · <button class="link-btn" data-auto="${it.c}">usar a média</button>` : "";
+    return `<div class="cel premissa"><div class="principal"><div class="t">${it.rot}</div>${sub || volta ? `<div class="d num">${esc(sub)}${volta}</div>` : ""}</div>
       <div class="stepper"><button data-c="${it.c}" data-d="-1" aria-label="Diminuir ${it.rot}">−</button><b class="num">${fmtP(v, it.fmt)}</b><button data-c="${it.c}" data-d="1" aria-label="Aumentar ${it.rot}">+</button></div></div>`;
   };
 
@@ -842,6 +865,7 @@ function telaPremissas(el, e) {
     v = Math.max(d.min, Math.min(d.max, +v.toFixed(2)));
     salvarPremissa(b.dataset.c, v); telaPremissas(el, e);
   }));
+  $$("[data-auto]", el).forEach((b) => b.addEventListener("click", () => { salvarPremissa(b.dataset.auto, null); telaPremissas(el, e); }));
   $$("[data-bool]", el).forEach((b) => b.addEventListener("click", () => { salvarPremissa(b.dataset.bool, b.getAttribute("aria-checked") !== "true"); telaPremissas(el, e); }));
   $$("[data-opc]", el).forEach((b) => b.addEventListener("click", () => { salvarPremissa(b.dataset.opc, b.dataset.v); telaPremissas(el, e); }));
   const reset = $("#prem-reset", el);

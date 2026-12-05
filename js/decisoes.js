@@ -3,7 +3,7 @@
 // (cartão: aplica a classificação; investimentos: confere contra a aba Negociações da B3).
 // v0.3: anel, chips com contagem, linha do tempo (benchmark "Placar do Time").
 // v0.4: menu nativo quando há muitas opções, nota recolhida, racional repetido some, link direto para um item.
-import { $, $$, esc, mesCurto, dataCurta, estado, responder, pendencias, FACES } from "./core.js";
+import { $, $$, esc, mesCurto, dataCurta, estado, responder, pendencias, FACES, ICONE } from "./core.js";
 import { chips, ligar, anel, timeline } from "./ui.js";
 
 const NOME = { cartao: "Cartão", investimentos: "Investimentos" };
@@ -18,7 +18,8 @@ export function renderDecisoes(el, sub) {
   else if (sub && ["cartao", "investimentos", "pendentes", "todas"].includes(sub)) filtro = sub;
 
   const blocos = FACES.map((f) => ({ f, e: estado.faces[f].edicao })).filter((b) => b.e?.registro?.length);
-  const total = blocos.reduce((s, b) => s + b.e.registro.length, 0);
+  const ativos = (e) => e.registro.filter((i) => !i.acompanhar);
+  const total = blocos.reduce((s, b) => s + ativos(b.e).length, 0);
   const pend = blocos.reduce((s, b) => s + pendencias(b.f), 0);
   const respondido = (f, e, i) => !!(estado.registro[f][e.edicao] || {})[i.id]?.valor;
   const visivel = (f, e, i) => filtro === "todas" || filtro === f || (filtro === "pendentes" && (!respondido(f, e, i) || `${f}:${i.id}` === alvo));
@@ -32,12 +33,13 @@ export function renderDecisoes(el, sub) {
     ${total ? chips("sel-dec", [
       { k: "pendentes", rot: "Pendentes", n: pend },
       { k: "todas", rot: "Todas", n: total },
-      ...blocos.map(({ f, e }) => ({ k: f, rot: NOME[f], n: e.registro.length })),
+      ...blocos.map(({ f, e }) => ({ k: f, rot: NOME[f], n: ativos(e).length })),
     ], filtro) : ""}
     ${blocos.map(({ f, e }) => {
       const reg = estado.registro[f][e.edicao] || {};
-      const itens = e.registro.filter((i) => visivel(f, e, i));
-      if (!itens.length) return "";
+      const itens = ativos(e).filter((i) => visivel(f, e, i));
+      const acomp = filtro === "pendentes" ? [] : e.registro.filter((i) => i.acompanhar);
+      if (!itens.length && !acomp.length) return "";
       let racAnterior = null;
       return `<section class="secao" style="margin-top:12px">
         <div class="secao-cab"><h2>${NOME[f]}</h2><span class="acessorio" id="dec-${f}">${mesCurto(e.edicao)} · ${pendencias(f)} pendentes</span></div>
@@ -64,6 +66,11 @@ export function renderDecisoes(el, sub) {
             <div class="quando">${r.em ? "Atualizado em " + dataCurta(r.em) : ""}</div>
           </div>`;
         }).join("")}
+        ${acomp.length ? `<div class="rotulo-grupo">Acompanhando · sem resposta agora</div>
+          <div class="lista">${acomp.map((i) => `<details class="cel"><summary>
+            <div class="principal"><div class="t">${esc(i.item)} <span class="chip warn">${esc((i.ordem || "").toLowerCase())}</span></div>
+              <div class="d num">${esc([i.situacao, i.referencia].filter(Boolean).join(" · "))}</div></div>${ICONE.chev}</summary>
+            <div class="mais">${esc(i.racional || "O report reavalia quando o evento acontecer.")}</div></details>`).join("")}</div>` : ""}
         ${e.registro_nota ? `<p class="rodape-secao">${esc(e.registro_nota)}</p>` : ""}
       </section>`;
     }).join("") || `<div class="estado-face"><b>${total ? (filtro === "pendentes" ? "Tudo respondido" : "Nada neste filtro") : "Sem decisões nesta edição"}</b>${total ? "As respostas estão no histórico abaixo." : "Quando um report pedir uma resposta sua, ela aparece aqui."}</div>`}

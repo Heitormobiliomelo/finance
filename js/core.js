@@ -90,8 +90,12 @@ function carregarGis() {
     document.head.appendChild(s);
   });
 }
-async function obterToken() {
-  if (estado.token && Date.now() < estado.tokenExp - 60000) return estado.token;
+let pedindoToken = null;
+function obterToken() {
+  if (estado.token && Date.now() < estado.tokenExp - 60000) return Promise.resolve(estado.token);
+  return (pedindoToken ||= pedirToken().finally(() => { pedindoToken = null; }));
+}
+async function pedirToken() {
   if (!CFG.GOOGLE_CLIENT_ID || CFG.GOOGLE_CLIENT_ID.startsWith("COLE_AQUI")) throw new Error("Client ID do Google não configurado em config.js.");
   await carregarGis();
   return new Promise((ok, falha) => {
@@ -117,9 +121,10 @@ export function sair() {
 async function drive(url, opts = {}) {
   const token = await obterToken();
   const r = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
-  if (r.status === 401) { estado.token = null; throw new Error("Sessão expirada. Toque em atualizar."); }
-  if (r.status === 403) throw new Error("Sem permissão no Drive. Saia e entre de novo para conceder o acesso.");
-  if (!r.ok) throw new Error(`Drive respondeu ${r.status}.`);
+  const erro = (msg) => Object.assign(new Error(msg), { status: r.status });
+  if (r.status === 401) { estado.token = null; throw erro("Sessão expirada. Toque em atualizar."); }
+  if (r.status === 403) throw erro("Sem permissão no Drive. Saia e entre de novo para conceder o acesso.");
+  if (!r.ok) throw erro(`Drive respondeu ${r.status}.`);
   return r;
 }
 const CAMPOS = "nextPageToken,files(id,name,modifiedTime,createdTime,size,mimeType,parents)";
@@ -357,6 +362,17 @@ export async function atualizarTudo() {
   return res;
 }
 
+async function arquivoDoApp(chave, pasta, nome) {
+  let id = ler(chave);
+  if (id) {
+    try { const m = await (await drive(`https://www.googleapis.com/drive/v3/files/${id}?fields=id,trashed`)).json(); if (m.trashed) id = null; }
+    catch (e) { if (e.status === 404) id = null; else throw e; }
+  }
+  if (!id) { const [f] = await listar(`${naPasta(pasta)} and name = '${nome}'`, "modifiedTime desc"); id = f?.id || null; }
+  gravar(chave, id);
+  return id;
+}
+
 // ---------- Registro de decisões (um arquivo por face, criado pelo app: escopo drive.file) ----------
 export function mesclar(local, remoto) {
   const out = {}; let mudouLocal = false, mudouRemoto = false;
@@ -373,8 +389,7 @@ export function mesclar(local, remoto) {
 async function sincronizarRegistro(face) {
   const fc = CFG.faces[face];
   if (DEMO || !configurada(fc) || !fc.registro) return;
-  let id = ler(`${face}:registroId`);
-  if (!id) { const [f] = await listar(`${naPasta(fc.pasta)} and name = '${fc.registro}'`, "modifiedTime desc"); if (f) { id = f.id; gravar(`${face}:registroId`, id); } }
+  const id = await arquivoDoApp(`${face}:registroId`, fc.pasta, fc.registro);
   let remoto = {};
   if (id) { try { remoto = JSON.parse(await baixar(id)).edicoes || {}; } catch { remoto = {}; } }
   const { mesclado, mudouRemoto } = mesclar(estado.registro[face], remoto);
@@ -417,8 +432,7 @@ export const CONFIGS = {
 async function sincronizarConfig(chave) {
   const c = CONFIGS[chave], fc = CFG.faces[c.face];
   if (DEMO || !configurada(fc)) return;
-  let id = ler(`config:${chave}:id`);
-  if (!id) { const [f] = await listar(`${naPasta(fc.pasta)} and name = '${c.arquivo}'`, "modifiedTime desc"); if (f) { id = f.id; gravar(`config:${chave}:id`, id); } }
+  const id = await arquivoDoApp(`config:${chave}:id`, fc.pasta, c.arquivo);
   let remoto = null;
   if (id) { try { remoto = JSON.parse(await baixar(id)); } catch { remoto = null; } }
   const local = estado.config[chave];
@@ -453,7 +467,7 @@ export function salvarConfig(chave, dados, msg = "Salvo") {
 export function pendencias(face) {
   const e = estado.faces[face].edicao; if (!e) return 0;
   const r = estado.registro[face][e.edicao] || {};
-  return (e.registro || []).filter((i) => !r[i.id]?.valor).length;
+  return (e.registro || []).filter((i) => !i.acompanhar && !r[i.id]?.valor).length;
 }
 export const totalPendencias = () => FACES.reduce((s, f) => s + pendencias(f), 0);
 

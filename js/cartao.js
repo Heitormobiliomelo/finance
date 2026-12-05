@@ -45,6 +45,10 @@ function desdeDe(e, ym) {
   return Object.keys(mensal).filter((x) => x <= ym).sort().pop() || null;
 }
 export const proximoMes = (e) => somaMeses(e.edicao, 1);
+/** Horizonte das parcelas: o prazo do plano enquanto ele está à frente; vencido (a partir da fatura de dez/26),
+ *  o fim do ano do próximo mês. Sem isso, em janeiro a lista "Até dez/26" ficaria vazia e o pico/libera sem referência. */
+export const horizonte = (e) => (e.meta.prazo > e.edicao ? e.meta.prazo : `${proximoMes(e).slice(0, 4)}-12`);
+const prazoVencido = (e) => e.meta.prazo <= e.edicao;
 function definirMeta(e, ym, valor) {
   const cfg = estado.config.metas || {};
   const mensal = { ...(cfg.mensal || {}), [ym]: { valor: Math.max(0, Math.round(valor / 50) * 50), em: new Date().toISOString() } };
@@ -267,7 +271,7 @@ function telaOrcamento(el, e) {
         <div class="valor num" id="meta-valor">${brl(meta)}</div>
         <button class="passo-btn" data-passo="250" aria-label="Aumentar R$ 250">+</button>
       </div>
-      <div class="delta" style="color:var(--label-2)">${desde ? `Definida por você em ${mesCurto(desde)}; vale até você mudar.` : `Meta do plano (${brl(metasCfg.plano)} até ${mesCurto(metasCfg.prazo)}). Ajuste para ir comprimindo.`}</div>
+      <div class="delta" style="color:var(--label-2)">${desde ? `Definida por você em ${mesCurto(desde)}; vale até você mudar.` : prazoVencido(e) ? `Meta do plano (${brl(metasCfg.plano)}); o prazo de ${mesCurto(metasCfg.prazo)} terminou. Defina a de ${mesCurto(prox)}.` : `Meta do plano (${brl(metasCfg.plano)} até ${mesCurto(metasCfg.prazo)}). Ajuste para ir comprimindo.`}</div>
       <div class="chips-linha">${presets.map((p) => `<button class="chip-btn ${p.v === meta && p.k !== "manter" ? "ativo" : ""}" data-preset="${p.v}">${esc(p.rot)}</button>`).join("")}</div>
       <div class="ponte num">
         <div><span>Já contratado</span><b>${brl(parc)}</b></div>
@@ -338,10 +342,11 @@ function telaOrcamento(el, e) {
 const selParc = { filtro: "ate", todos: false };
 
 function telaParcelas(el, e) {
+  const hz = horizonte(e);
   const fut = e.parcelas_futuras || [];
-  const janelaMeta = fut.filter((p) => p.mes > e.edicao && p.mes <= e.meta.prazo);
+  const janelaMeta = fut.filter((p) => p.mes > e.edicao && p.mes <= hz);
   const ini = janelaMeta.reduce((a, p) => (!a || p.valor > a.valor ? p : a), null) || fut[0];
-  const fimAno = fut.find((p) => p.mes === e.meta.prazo);
+  const fimAno = fut.find((p) => p.mes === hz);
   const libera = ini && fimAno ? ini.valor - fimAno.valor : null;
   const prox = fut.find((p) => p.mes > e.edicao) || null;
   const metaProx = metaDe(e, prox?.mes || proximoMes(e));
@@ -352,8 +357,9 @@ function telaParcelas(el, e) {
     (grupos[k] ||= { ...r, valor: 0, n: 0, faltam }).valor += r.valor; grupos[k].n += 1;
   }
   const rec = Object.values(grupos).sort((a, b) => a.fim.localeCompare(b.fim) || b.valor - a.valor);
-  const ate = rec.filter((r) => r.fim <= e.meta.prazo), depois = rec.filter((r) => r.fim > e.meta.prazo);
+  const ate = rec.filter((r) => r.fim <= hz), depois = rec.filter((r) => r.fim > hz);
   if (!depois.length && selParc.filtro === "depois") selParc.filtro = "ate";
+  if (!ate.length && selParc.filtro === "ate") selParc.filtro = "todas";   // nada termina no horizonte: não abrir numa lista vazia
   const lista = depois.length ? (selParc.filtro === "ate" ? ate : selParc.filtro === "depois" ? depois : rec) : rec;
   const visiveis = selParc.todos ? lista : lista.slice(0, 6);
   const soma = (xs) => xs.reduce((s, r) => s + r.valor, 0);
@@ -372,14 +378,14 @@ function telaParcelas(el, e) {
 
     <section class="secao">
       <div class="secao-cab"><h2>Parcelamentos</h2><span class="acessorio">${nCompras} compras · ${rec.length} lojas</span></div>
-      ${depois.length ? chips("sel-parc", [{ k: "ate", rot: `Até ${mesCurto(e.meta.prazo)}`, n: ate.length }, { k: "depois", rot: "Depois", n: depois.length }, { k: "todas", rot: "Todas", n: rec.length }], selParc.filtro) : ""}
+      ${depois.length ? chips("sel-parc", [{ k: "ate", rot: `Até ${mesCurto(hz)}`, n: ate.length }, { k: "depois", rot: "Depois", n: depois.length }, { k: "todas", rot: "Todas", n: rec.length }], selParc.filtro) : ""}
       <div class="lista">
         ${visiveis.map((r) => `<div class="cel"><div class="principal"><div class="t">${esc(r.estabelecimento)}${r.n > 1 ? ` <span class="chip">${r.n} compras</span>` : ""}</div>
           <div class="d">${esc(r.categoria)} · faltam ${r.faltam} de ${r.total} · até ${mesCurto(r.fim)}</div></div>
           <div class="direita num">${brl(r.valor)}<div class="d">por mês</div></div></div>`).join("") || `<div class="cel"><div class="principal"><div class="t">Nada neste filtro</div></div></div>`}
         ${lista.length > 6 ? `<button class="mais-btn" id="parc-mais">${selParc.todos ? "Mostrar menos" : `Mostrar todos (${lista.length})`}</button>` : ""}
       </div>
-      <p class="rodape-secao num">${!depois.length ? `Todas terminam até ${mesCurto(e.meta.prazo)}: é daqui que vem a folga.` : selParc.filtro === "ate" ? `Terminam até ${mesCurto(e.meta.prazo)}: é daqui que vem a folga.` : selParc.filtro === "depois" ? `Seguem depois de ${mesCurto(e.meta.prazo)}: continuam pesando em ${+e.meta.prazo.slice(0, 4) + 1}.` : "Ordenado pela data de término."} Valores por mês de cada compra; a soma no tempo está no gráfico acima.</p>
+      <p class="rodape-secao num">${!depois.length ? `Todas terminam até ${mesCurto(hz)}: é daqui que vem a folga.` : selParc.filtro === "ate" ? `Terminam até ${mesCurto(hz)}: é daqui que vem a folga.` : selParc.filtro === "depois" ? `Seguem depois de ${mesCurto(hz)}: continuam pesando em ${+hz.slice(0, 4) + 1}.` : "Ordenado pela data de término."} Valores por mês de cada compra; a soma no tempo está no gráfico acima.</p>
     </section>
 
     ${(e.diversos_top || []).length ? `<section class="secao">
@@ -394,7 +400,7 @@ function telaParcelas(el, e) {
   $("#parc-mais", el)?.addEventListener("click", () => { selParc.todos = !selParc.todos; telaParcelas(el, e); });
   ligarIr(el);
   if (!fut.length) { $("#g-cauda", el).innerHTML = `<p class="rodape-secao" style="margin:8px 0 0">Nenhuma parcela futura contratada.</p>`; return; }
-  barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.valor, cor: p.mes <= e.meta.prazo ? CORES.rigida : "var(--fill)" }] })), {
+  barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.valor, cor: p.mes <= hz ? CORES.rigida : "var(--fill)" }] })), {
     fmtEixo: kEixo, altura: 160, aria: "Parcelas já contratadas por fatura futura",
     marcarRotulos: fut.map((_, i) => i).filter((i) => i % 2 === 0),
     selecionado: Math.max(0, fut.indexOf(fimAno ?? fut[0])),

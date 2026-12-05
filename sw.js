@@ -1,7 +1,7 @@
 // Service worker: app shell em cache para abrir offline e destino do "Compartilhar" do Android.
 // Dados financeiros NUNCA ficam aqui de forma permanente: chamadas ao Google vão direto para a rede.
 // A única exceção é o arquivo compartilhado, guardado por instantes até o app abrir e enviá-lo ao Drive.
-const VERSAO = "financas-v0.6.0+cd4c1cdc1a";
+const VERSAO = "financas-v0.6.0+0894a7dd0e";
 const SHELL = [
   "./", "./index.html", "./config.js", "./manifest.webmanifest",
   "./css/tokens.css", "./css/app.css", "./css/kit.css",

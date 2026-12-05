@@ -7,7 +7,7 @@ import { $, esc, brl, brlD, brlK, pct, pp, cls, clsGasto, n1, mesCurto, mesLongo
 import { sparkline, barras, kEixo } from "./charts.js";
 import { chips, segCard, ligar, anel, brief, semana, alerta } from "./ui.js";
 import { faixa } from "./investimentos.js";
-import { projecaoPlano, metaDe, proximoMes } from "./cartao.js";
+import { projecaoPlano, metaDe, proximoMes, horizonte } from "./cartao.js";
 import { situacao, estadoPluggy } from "./dados.js";
 
 // Seleções dentro da página (não mudam de tela).
@@ -56,7 +56,7 @@ function proximaDecisao() {
   for (const f of FACES) {
     const e = estado.faces[f].edicao; if (!e) continue;
     const r = estado.registro[f][e.edicao] || {};
-    (e.registro || []).forEach((it, idx) => { if (!r[it.id]?.valor) fila.push({ f, e, it, p: (PRIORIDADE[it.ordem] ?? 5) * 100 + idx }); });
+    (e.registro || []).forEach((it, idx) => { if (!it.acompanhar && !r[it.id]?.valor) fila.push({ f, e, it, p: (PRIORIDADE[it.ordem] ?? 5) * 100 + idx }); });
   }
   return fila.sort((a, b) => a.p - b.p)[0] || null;
 }
@@ -71,7 +71,7 @@ function acaoDe(it) {
 }
 
 function painelAgora(c, i, ms) {
-  const total = FACES.reduce((s, f) => s + (estado.faces[f].edicao?.registro?.length || 0), 0);
+  const total = FACES.reduce((s, f) => s + (estado.faces[f].edicao?.registro || []).filter((it) => !it.acompanhar).length, 0);
   const pend = totalPendencias();
   const prox = proximaDecisao();
   // O objetivo e o próximo passo acompanham a face da decisão.
@@ -161,11 +161,11 @@ function miniCards(c, i) {
     const pr = projecaoPlano(ec), gap = pr.total - pr.meta;
     out.push(mini("cartao", "simular", `${mesLongo(pr.mes).split(" ")[0].replace(/^./, (x) => x.toUpperCase())} projetado`, brl(pr.total), `${gap > 0 ? brl(gap) + " acima" : brl(-gap) + " abaixo"} da meta de ${brlK(pr.meta)}${pr.ajustado ? " · seu plano" : " · na média"}`, gap > 0 ? "neg" : "pos"));
     const fut = ec.parcelas_futuras || [];
-    const jan = fut.filter((p) => p.mes > ec.edicao && p.mes <= ec.meta.prazo);
-    const pico = jan.reduce((a, p) => (!a || p.valor > a.valor ? p : a), null), fim = fut.find((p) => p.mes === ec.meta.prazo);
+    const hz = horizonte(ec), jan = fut.filter((p) => p.mes > ec.edicao && p.mes <= hz);
+    const pico = jan.reduce((a, p) => (!a || p.valor > a.valor ? p : a), null), fim = fut.find((p) => p.mes === hz);
     const proxFat = fut.find((p) => p.mes > ec.edicao);
     if (proxFat) out.push(mini("cartao", "parcelas", `Livre em ${mesCurto(proxFat.mes)}`, brl(Math.max(0, metaDe(ec, proxFat.mes) - proxFat.valor)), `para gasto novo; ${brl(proxFat.valor)} já contratados`, "pos"));
-    else if (pico && fim) out.push(mini("cartao", "parcelas", `Libera até ${mesCurto(ec.meta.prazo)}`, brl(pico.valor - fim.valor), "por mês, se não virar consumo"));
+    else if (pico && fim) out.push(mini("cartao", "parcelas", `Libera até ${mesCurto(hz)}`, brl(pico.valor - fim.valor), "por mês, se não virar consumo"));
   }
   return out.join("");
 }
@@ -300,10 +300,11 @@ function marcos(hoje) {
     itens.push({ dt, t, d: typeof d === "function" ? d(dt) : d, quando: q, frase: q === "hoje" || q === "amanhã" ? q : `em ${q}`, face, report });
   };
   const temEdicao = (face) => (dt) => (estado.faces[face].edicao?.edicao || "") >= edicaoEsperada(face, dt);
-  const naNuvem = (id) => (dt) => { const f = CFG.fontes.find((x) => x.id === id); const e = edicaoEsperada("investimentos", dt); return !!(f && estado.inventario && situacao(f).porMes[e]); };
-  add(C.cartao.fechamento, "Fatura do cartão fecha", "Exportar o CSV da fatura fechada", "cartao");
+  const amDe = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+  const naNuvem = (id, desloc) => (dt) => { const f = CFG.fontes.find((x) => x.id === id); return !!(f && estado.inventario && situacao(f).porMes[somaMeses(amDe(dt), desloc)]); };
+  add(C.cartao.fechamento, "Fatura do cartão fecha", "Exportar o CSV da fatura fechada", "cartao", false, naNuvem("nubank", 0));
   add(C.cartao.report, "Report do cartão", (dt) => `Fatura de ${mesCurto(edicaoEsperada("cartao", dt))}`, "cartao", true, temEdicao("cartao"));
-  add(C.investimentos.lembrete, "Lembrete de investimentos", "Baixar o relatório consolidado da B3", "investimentos", false, naNuvem("b3_mensal"));
+  add(C.investimentos.lembrete, "Lembrete de investimentos", "Baixar o relatório consolidado da B3", "investimentos", false, naNuvem("b3_mensal", -1));
   add(C.investimentos.report, "Report de investimentos", (dt) => `Fechamento de ${mesCurto(edicaoEsperada("investimentos", dt))}`, "investimentos", true, temEdicao("investimentos"));
   return itens.sort((a, b) => a.dt - b.dt);
 }

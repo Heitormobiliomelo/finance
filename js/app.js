@@ -103,7 +103,9 @@ async function atualizar() {
   btn.classList.add("girando");
   try {
     const res = await atualizarTudo();
-    const falhas = res.map((r, i) => (r.status === "rejected" ? `${NOME_FACE[FACES[i]]}: ${r.reason?.message}` : null)).filter(Boolean);
+    // Mesma causa nas duas faces (login cancelado, sem rede): uma mensagem só, sem repetir.
+    const erros = res.map((r, i) => (r.status === "rejected" ? [NOME_FACE[FACES[i]], r.reason?.message || "erro"] : null)).filter(Boolean);
+    const falhas = new Set(erros.map((x) => x[1])).size === 1 && erros.length > 1 ? [erros[0][1]] : erros.map(([f, m]) => `${f}: ${m}`);
     if (!temDados()) {
       const el = $("#erro-login"); if (el) { el.textContent = falhas.join(" · "); el.hidden = false; }
       return;
