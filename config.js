@@ -93,7 +93,7 @@ window.FINANCAS_CONFIG = {
     {
       id: "b3_mensal", face: "investimentos", nome: "Relatório consolidado mensal", origem: "B3", obrigatoria: true,
       pastas: ["1GrJ8t6mvtdTHZU1q4cDfbqyJMXRib4Uu", "13JiHdLih5wUIOX-bASBz5wDvZNph0uEK"],
-      padrao: "^relatorio-consolidado-mensal-(\\d{4})-([a-zç]+)( \\(\\d+\\))?\\.xlsx$", mesPorNome: true,
+      padrao: "^relatorio-consolidado-mensal-(\\d{4})-([a-zç]+)( ?\\(\\d+\\)|-\\d+)?\\.xlsx$", mesPorNome: true,
       nomeModelo: "relatorio-consolidado-mensal-AAAA-mes.xlsx (nome que a B3 já usa)",
       disponivel: { dia: 1, ate: 4, regra: "mês seguinte" },  // relatório de M sai entre os dias 1 e 4 de M+1
       tipos: [".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],

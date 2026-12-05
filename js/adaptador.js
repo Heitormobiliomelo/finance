@@ -8,6 +8,7 @@ const brlTxt = (v) => (typeof v === "number" ? (v < 0 ? "−" : "") + "R$ " + Ma
 const num = (v, casas = 2) => Math.abs(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: casas });
 const pctTxt = (v) => (typeof v === "number" ? (v > 0 ? "+" : v < 0 ? "−" : "") + num(v) + "%" : "n/d");
 const MAPA_ORDEM = { ABRIR: "COMPRAR", CONFIRMAR: "RESPONDER" };
+const chaveCom = (o, prefixo) => { const k = Object.keys(o || {}).find((x) => x.startsWith(prefixo) && typeof o[x] === "number"); return k ? o[k] : undefined; };
 // FGC e IR pelo tipo do título (nome começa pelo instrumento). Debênture: isenção depende de ser incentivada → null.
 const fgcDe = (a) => (/^(CDB|LCA|LCI|LC|RDB|LCD)\b/i.test(a) ? true : /^(CRI|CRA|DEB|Deb[eê]nture)\b/i.test(a) ? false : null);
 const regimeDe = (a) => (/^(LCA|LCI|CRI|CRA)\b/i.test(a) ? "isento" : /^(CDB|RDB|LC)\b/i.test(a) ? "tributado" : null);
@@ -33,7 +34,10 @@ export function adaptarEstado(s) {
     schema: 1, origem: "estado", edicao: s.edicao, revisao: s.revisao || 1, gerado_em: s.revisado_em || s.gerado_em, data_base: s.data_base,
     titulo: s.titulo, subtitulo: null,
     links: { html: s.links?.html_drive || s.links?.artifact || null, docs: s.links?.docs || null },
-    patrimonio: { atual: p.atual ?? null, anterior: p.anterior ?? null, rendimento_brl: p.rendimento_twr_brl ?? null, fluxo_brl: p.fluxo_brl ?? null, twr_mes_pct: p.twr_mes_pct ?? null },
+    // O Cowork às vezes troca os nomes (ex.: nov/26 sem o xlsx: "estimado_30nov", "anterior_31out"): aceita as variantes.
+    patrimonio: { atual: p.atual ?? chaveCom(p, "estimado_") ?? null, anterior: p.anterior ?? chaveCom(p, "anterior_") ?? null,
+      rendimento_brl: p.rendimento_twr_brl ?? (p.rendimento_rv_brl != null ? p.rendimento_rv_brl + (p.rendimento_rf_brl_est || 0) : null),
+      fluxo_brl: p.fluxo_brl ?? p.fluxo_identificado_brl ?? null, twr_mes_pct: p.twr_mes_pct ?? p.twr_consolidado_pct_est ?? null },
     correcoes: (s.correcoes_aplicadas || []).map((c) => ({ titulo: c.item, texto: `Informado ${brlTxt(c.informado)}; correto ${brlTxt(c.correto)}. ${c.causa || ""}`.trim() })),
     cards: [
       card("rv", "Ações", p12.acoes, p12.ibov, "Ibovespa", sl.internacional ? `No mês, internacional ${pctTxt(sl.internacional.retorno)} contra S&P 500 em reais ${pctTxt(sl.internacional.sp500_brl)}; Brasil ${pctTxt(sl.brasil?.retorno)}.` : ""),
