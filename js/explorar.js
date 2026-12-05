@@ -1,7 +1,7 @@
 // Explorar: as duas visões livres, separadas dos reports. Filtros de período, categoria, estabelecimento,
 // classe e ativo sobre o histórico inteiro que já está na nuvem (faturas do Nubank e relatórios da B3).
 // Nada aqui pede ação: é leitura. Os filtros ficam guardados no aparelho.
-import { $, $$, esc, brl, brlC, brlD, brlK, pct, pp, cls, mesCurto, mesLongo, estado, ler, gravar, abrirSheet, hojeAm } from "./core.js";
+import { $, $$, esc, brl, brlC, brlD, brlK, pct, pp, cls, mesCurto, mesLongo, estado, ler, gravar, abrirSheet, hojeAm, temToken, SESSAO_VENCIDA } from "./core.js";
 import { barras, linhas, kEixo } from "./charts.js";
 import { chips, segCard, ligar, ranking, metricas } from "./ui.js";
 import { telaParcelas, telaSimular, metaDe } from "./cartao.js";
@@ -184,10 +184,13 @@ const dataBr = (iso) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8,
 // Investimentos · histórico da B3
 // =====================================================================
 function comB3(el, desenhar) {
-  if (estado.b3 && Object.keys(estado.b3).length) return desenhar();
+  const pronto = () => estado.b3 && mesesB3().length;
+  const aviso = () => (estado.b3Incompleto ? `<div class="callout warn" style="margin-bottom:12px"><b>Faltam meses da B3.</b> ${esc(SESSAO_VENCIDA)} Os meses já guardados no aparelho estão abaixo.</div>` : "");
+  const comAviso = () => { desenhar(); if (estado.b3Incompleto) el.insertAdjacentHTML("afterbegin", aviso()); };
+  if (pronto() && !(estado.b3Incompleto && temToken())) return comAviso();
   el.innerHTML = `<div class="estado-face" id="b3-prog"><b>Lendo os relatórios da B3</b>Uma vez só: depois fica guardado no aparelho.</div>`;
   historicoB3((k, n) => { const p = $("#b3-prog", el); if (p) p.innerHTML = `<b>Lendo os relatórios da B3</b>${k} de ${n} meses. Uma vez só: depois fica guardado no aparelho.`; })
-    .then((m) => { if (!Object.keys(m).length) el.innerHTML = `<div class="estado-face"><b>Nenhum relatório da B3 no Drive</b>Os relatórios consolidados mensais entram sozinhos assim que estiverem na pasta da B3.</div>`; else if (el.isConnected) desenhar(); })
+    .then(() => { if (!el.isConnected) return; if (!pronto()) el.innerHTML = `<div class="estado-face"><b>Nenhum relatório da B3 lido</b>${Object.keys(estado.b3 || {}).length ? "Os arquivos da pasta da B3 não puderam ser lidos. Toque em Atualizar e tente de novo." : "Os relatórios consolidados mensais entram sozinhos assim que estiverem na pasta da B3."}</div>`; else comAviso(); })
     .catch((e) => { el.innerHTML = `<div class="estado-face"><b>Não consegui ler a B3</b>${esc(e.message)}</div>`; });
 }
 const mesesB3 = () => Object.keys(estado.b3 || {}).filter((m) => !estado.b3[m].erro).sort();
@@ -275,8 +278,8 @@ function ativosDoPeriodo(noPer) {
   });
   const ult = noPer[noPer.length - 1];
   return Object.values(o).map((x) => {
-    const ms = Object.keys(x.meses).sort();
-    return { ...x, atual: x.meses[ult]?.v || 0, primeiro: ms[0], ultimo: ms[ms.length - 1], ativo: !!x.meses[ult] };
+    const ms = Object.keys(x.meses).sort(), ns = x.neg.map((n) => n.mes).sort();
+    return { ...x, atual: x.meses[ult]?.v || 0, primeiro: ms[0] || ns[0], ultimo: ms[ms.length - 1] || ns[ns.length - 1], ativo: !!x.meses[ult] };
   });
 }
 

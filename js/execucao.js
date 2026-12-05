@@ -1,7 +1,7 @@
 // Execução conferida sozinha: o que o report recomendou (vender, comprar, abrir posição) contra o que a B3
 // registra depois da data do report. Nada a confirmar no app: a execução aparece quando o relatório da B3
 // do mês seguinte (ou o extrato) chega ao Drive.
-import { $, esc, brl, brlC, mesCurto, mesLongo, estado } from "./core.js";
+import { $, esc, brl, brlC, mesCurto, mesLongo, estado, temToken, SESSAO_VENCIDA } from "./core.js";
 import { historicoB3, execucoes } from "./b3.js";
 
 const ACAO = { VENDER: "venda", COMPRAR: "compra", REDUZIR: "venda", AUMENTAR: "compra", ZERAR: "venda", TROCAR: "troca", ABRIR: "abrir" };
@@ -48,6 +48,7 @@ export const secaoExecucao = {
       const semMesSeguinte = !xs[0]?.depois?.length;
       el.innerHTML = `
         <p class="rpt-p">O app lê as negociações e as posições nos relatórios da B3 que chegam ao Drive e marca sozinho o que foi feito. Você não precisa confirmar nada.</p>
+        ${estado.b3Incompleto ? `<div class="callout warn"><b>Pode faltar mês da B3.</b> ${esc(SESSAO_VENCIDA)}</div>` : ""}
         ${xs.length ? `<div class="lista">${xs.map((x) => `<div class="cel"><div class="principal"><div class="t">${esc(x.nome)}</div>
             <div class="d">${x.feito ? esc(x.detalhe) : x.feito === null ? "Sem ticker no registro: confira no próximo report" : semMesSeguinte ? `Aguardando o relatório da B3 de ${esc(mesCurto(nextMes(e.edicao)))}` : `Nada registrado na B3 até ${esc(mesCurto(ult))}`}</div></div>
             <div class="direita"><span class="chip ${x.feito ? "pos" : x.feito === null ? "" : semMesSeguinte ? "" : "warn"}">${x.feito ? "Feito" : x.feito === null ? "n/d" : semMesSeguinte ? "Aguardando" : "Não feito"}</span></div></div>`).join("")}</div>`
@@ -55,7 +56,7 @@ export const secaoExecucao = {
         ${negociacoesDoMes(meses, e)}
         <p class="rodape-secao">Relatórios da B3 lidos até ${esc(mesLongo(ult || e.edicao))}. A conferência considera o que aconteceu depois de ${esc(dataBr(e.data_base) || mesCurto(e.edicao))}.</p>`;
     };
-    if (estado.b3 && Object.keys(estado.b3).length) return desenhar(estado.b3);
+    if (estado.b3 && Object.keys(estado.b3).length && !(estado.b3Incompleto && temToken())) return desenhar(estado.b3);
     el.innerHTML = `<div class="estado-face"><b>Conferindo na B3</b>Lendo os relatórios do Drive…</div>`;
     historicoB3().then((m) => { if (el.isConnected) desenhar(m); }).catch((err) => { el.innerHTML = `<div class="estado-face"><b>Não consegui ler a B3</b>${esc(err.message)}</div>`; });
   },

@@ -94,10 +94,23 @@ function carregarGis() {
   });
 }
 let pedindoToken = null;
+export const SESSAO_VENCIDA = "Sessão do Google vencida. Toque em Atualizar.";
+export const temToken = () => !!estado.token && Date.now() < estado.tokenExp - 60000;
 function obterToken() {
-  if (estado.token && Date.now() < estado.tokenExp - 60000) return Promise.resolve(estado.token);
-  return (pedindoToken ||= pedirToken().finally(() => { pedindoToken = null; }));
+  if (temToken()) return Promise.resolve(estado.token);
+  // A janela do Google só abre com um toque seu. Fora de um toque (telas carregando dados sozinhas),
+  // avisa em vez de tentar: tentativas bloqueadas viravam erro em série.
+  if (!pedindoToken && navigator.userActivation && !navigator.userActivation.isActive) {
+    return Promise.reject(Object.assign(new Error(SESSAO_VENCIDA), { sessao: true }));
+  }
+  // Janela recusada ou bloqueada agora há pouco: não reabre para cada arquivo (antes: uma tentativa por mês da B3).
+  if (!pedindoToken && ultimaFalha && Date.now() - ultimaFalha.em < 15000) return Promise.reject(ultimaFalha.erro);
+  return (pedindoToken ||= pedirToken()
+    .then((t) => { ultimaFalha = null; return t; })
+    .catch((e) => { const erro = Object.assign(e, { sessao: true }); ultimaFalha = { em: Date.now(), erro }; throw erro; })
+    .finally(() => { pedindoToken = null; }));
 }
+let ultimaFalha = null;
 async function pedirToken() {
   if (!CFG.GOOGLE_CLIENT_ID || CFG.GOOGLE_CLIENT_ID.startsWith("COLE_AQUI")) throw new Error("Client ID do Google não configurado em config.js.");
   await carregarGis();
@@ -125,7 +138,7 @@ async function drive(url, opts = {}) {
   const token = await obterToken();
   const r = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
   const erro = (msg) => Object.assign(new Error(msg), { status: r.status });
-  if (r.status === 401) { estado.token = null; throw erro("Sessão expirada. Toque em atualizar."); }
+  if (r.status === 401) { estado.token = null; throw Object.assign(erro(SESSAO_VENCIDA), { sessao: true }); }
   if (r.status === 403) throw erro("Sem permissão no Drive. Saia e entre de novo para conceder o acesso.");
   if (!r.ok) throw erro(`Drive respondeu ${r.status}.`);
   return r;
@@ -328,6 +341,7 @@ async function carregarHistoricoCartao(inv) {
 export async function atualizarNuvem() {
   const inv = await carregarInventario();
   estado.inventario = inv; gravar("inventario", inv);
+  estado.b3 = null;   // relê na próxima tela que precisar (meses já lidos vêm do cache do aparelho)
   try { estado.historicoCartao = await carregarHistoricoCartao(inv); gravar("historicoCartao", estado.historicoCartao); }
   catch (e) { estado.erroHistorico = e.message; }
   try {
@@ -389,6 +403,7 @@ export function parseCsv(txt) {
 
 /** Atualiza todas as faces de forma independente: uma face com erro não derruba a outra. */
 export async function atualizarTudo() {
+  ultimaFalha = null;   // toque em Atualizar = nova tentativa de acesso, mesmo logo depois de uma recusa
   const res = await Promise.allSettled(FACES.map((f) => (DEMO ? carregarFaceDemo(f) : carregarFaceDrive(f))));
   const agora = new Date().toISOString();
   res.forEach((r, i) => {

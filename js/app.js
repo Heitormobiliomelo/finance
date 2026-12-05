@@ -1,6 +1,6 @@
 // Bootstrap: navegação por abas (com hash, para o botão voltar do Android), navigation bar
 // que colapsa o large title ao rolar, ajustes, atualização e service worker.
-import { $, $$, esc, ICONE, DEMO, FACES, estado, temDados, atualizarTudo, on, sair, abrirSheet, dataCurta, mesCurto, CFG } from "./core.js";
+import { $, $$, esc, ICONE, DEMO, FACES, estado, temDados, atualizarTudo, on, sair, abrirSheet, dataCurta, mesCurto, CFG, temToken } from "./core.js";
 import { ultimoReport, carregarListaDemo } from "./report.js";
 import { renderResumo } from "./resumo.js";
 import { renderCartao } from "./cartao.js";
@@ -121,7 +121,10 @@ on("status", ({ txt, erro }) => toast(txt, erro));
 on("registro", badge);
 on("ir", ({ aba: a, sub }) => ir(a, { sub }));   // botões de ação de qualquer tela
 
+let atualizando = false;
 async function atualizar() {
+  if (atualizando) return;
+  atualizando = true;
   const btn = $("#btn-atualizar");
   btn.classList.add("girando");
   try {
@@ -136,8 +139,23 @@ async function atualizar() {
     render();
     if (falhas.length) toast(falhas.join(" · "), true);
     else toast(DEMO ? "Demonstração · dados locais" : "Atualizado");
-  } finally { btn.classList.remove("girando"); }
+  } finally { btn.classList.remove("girando"); atualizando = false; }
 }
+
+// ---------- Atualização automática ----------
+// Dados com mais de 6 h são buscados sozinhos: ao voltar para o app (se o acesso ao Google ainda vale) ou no
+// primeiro toque (o Google só abre a janela de acesso com um toque seu; com o acesso já dado, ela fecha sozinha).
+const HORAS_VELHO = 6;
+function dadosVelhos() {
+  const s = FACES.map((f) => estado.faces[f].sync).filter(Boolean).sort()[0];
+  return !s || Date.now() - new Date(s).getTime() > HORAS_VELHO * 36e5;
+}
+document.addEventListener("click", () => { if (!DEMO && temDados() && dadosVelhos()) atualizar(); }, { capture: true });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  navigator.serviceWorker?.getRegistration?.().then((r) => r?.update()).catch(() => { });   // versão nova do app
+  if (!DEMO && temDados() && temToken() && dadosVelhos()) atualizar();
+});
 
 // ---------- Ajustes ----------
 function ajustes() {

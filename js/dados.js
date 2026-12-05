@@ -5,6 +5,8 @@
 import { $, $$, esc, brl, brlD, mesCurto, mesLongo, somaMeses, difMeses, dataCurta, ICONE, CFG, DEMO, estado, abrirSheet,
   emit, mesDoArquivo, identificarArquivo, enviarArquivo, resumirFatura, atualizarNuvem, edicaoEsperada } from "./core.js";
 import { anel, ligarIr, callout, chips, ligar } from "./ui.js";
+import { lerXlsx } from "./xlsx.js";
+import { resumirB3 } from "./b3.js";
 
 const sel = { reconc: false };
 const hoje = () => new Date();
@@ -74,7 +76,12 @@ export function renderDados(el) {
       </div>
       <label class="btn-acao" style="display:grid;place-items:center;cursor:pointer">Enviar arquivo<input type="file" id="arquivo" accept=".csv,.xlsx,.pdf,text/csv" hidden></label>
     </div>
-    <p class="rodape-secao">No celular, também dá para abrir o arquivo (no e-mail ou em Downloads) e tocar em Compartilhar › Finanças.</p>
+    <p class="rodape-secao">No celular, também dá para abrir o arquivo (no e-mail ou em Downloads) e tocar em Compartilhar › Finanças. No computador, o relatório da B3 baixado em Downloads sobe sozinho na sincronização diária.</p>
+
+    <section class="secao">
+      <div class="secao-cab"><h2>Fatura do Nubank</h2><span class="acessorio">um dos dois</span></div>
+      <div class="card">${blocoNubank()}</div>
+    </section>
 
     <section class="secao">
       <div class="secao-cab"><h2>Entradas</h2><span class="acessorio">o que você sobe</span></div>
@@ -89,6 +96,7 @@ export function renderDados(el) {
       ${estado.erroInventario ? `<p class="warn">Inventário: ${esc(estado.erroInventario)}</p>` : ""}</div>`;
 
   $("#arquivo", el)?.addEventListener("change", (ev) => { const file = ev.target.files?.[0]; ev.target.value = ""; if (file) confirmarEnvio(file, el); });
+  ligarNubank(el, el);
   $$("[data-como]", el).forEach((b) => b.addEventListener("click", () => sheetComo(CFG.fontes.find((f) => f.id === b.dataset.como), el)));
   $$("[data-conexao]", el).forEach((b) => b.addEventListener("click", () => sheetConexao(CFG.conexoes.find((c) => c.id === b.dataset.conexao))));
   $("#reconc-mais", el)?.addEventListener("click", () => { sel.reconc = !sel.reconc; renderDados(el); });
@@ -137,14 +145,58 @@ function sheetComo(f, el) {
 }
 
 // ---------- Envio com validação ----------
+
+// ---------- Fatura do Nubank: um dos dois ----------
+// A fatura chega sozinha pelo Open Finance (tarefa diária no computador). Quando não chega, basta UM dos dois:
+// importar o CSV exportado do Nubank, ou religar a autorização do Google no computador (o botão abre
+// financas://renovar, instalado por tools\configurar_pluggy.ps1 -Renovar, que autoriza e já sincroniza).
+const ehCelular = () => matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
+export function blocoNubank(escuro = false) {
+  const ep = estadoPluggy();
+  const situ = ep.status === "ativa" ? `Hoje o Open Finance está ativo (sincronizou ${dataCurta(ep.p.em)}): a fatura chega sozinha depois do dia 15.`
+    : ep.status === "parada" ? `O Open Finance está parado há ${Math.round(ep.dias)} dias.`
+    : ep.status === "erro" ? "O Open Finance teve erro na última sincronização." : "O Open Finance ainda não sincronizou.";
+  const b1 = escuro ? "btn-acao" : "btn-primario", b2 = escuro ? "btn-acao" : "btn-secundario";
+  return `<div class="nubank-duo${escuro ? " escuro" : ""}">
+    <p class="nd-lembrete"><b>Para a fatura do Nubank chegar, basta um dos dois.</b> ${situ}</p>
+    <label class="${b1} nd-btn">Importar extrato do Nubank<input type="file" data-nubank-csv accept=".csv,text/csv" hidden></label>
+    <button class="${b2} nd-btn" data-religar>Religar autorização do Google</button>
+    <p class="nd-legenda">Importar: o CSV da fatura fechada (Nubank › Cartão › fatura › Exportar). Religar: no computador, quando a sincronização parar (a autorização vence a cada 7 dias); religada, a fatura volta a chegar sozinha.</p>
+  </div>`;
+}
+export function ligarNubank(el, alvo = null) {
+  $$("[data-nubank-csv]", el).forEach((i) => i.addEventListener("change", (ev) => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) confirmarEnvio(f, alvo); }));
+  $$("[data-religar]", el).forEach((b) => b.addEventListener("click", religar));
+}
+function religar() {
+  if (ehCelular()) {
+    return abrirSheet("Religar autorização do Google", `
+      <div class="card"><p style="margin:0;font:var(--t-subhead)">Quem busca a fatura todo dia é o seu computador, então a autorização é religada lá. Abra o app no computador e toque em <b>Religar autorização do Google</b>.</p></div>
+      ${callout("Sem o computador à mão?", "Importe o extrato do Nubank por aqui: dá no mesmo para o report do mês.", "tint")}`);
+  }
+  location.href = "financas://renovar";
+  abrirSheet("Religar autorização do Google", `
+    <div class="card"><p style="margin:0;font:var(--t-subhead)">Se o navegador perguntar, permita abrir o renovador. Na aba do Google que abrir, escolha sua conta e autorize o Drive. Ao terminar, ele já sincroniza: em um minuto toque em Atualizar.</p></div>
+    ${callout("Nada abriu?", "Este computador ainda não tem o renovador. Rode uma vez no PowerShell, na pasta do app: tools\\configurar_pluggy.ps1 -Renovar. Ele religa agora e instala este botão para as próximas vezes.", "warn")}`);
+}
+
 export async function confirmarEnvio(file, el) {
   const id = await identificarArquivo(file);
   const inv = estado.inventario || [];
   const s = id.fonte ? situacao(id.fonte, inv) : null;
   const jaExiste = s && id.mes && s.porMes[id.mes];
   let resumo = id.resumo;
-  if (!resumo && id.fonte?.id === "nubank") { try { resumo = resumirFatura(await file.text()); } catch { /* validação abaixo */ } }
+  let ilegivel = null;
+  if (!resumo && id.fonte?.id === "nubank") { try { resumo = resumirFatura(await file.text()); } catch (e) { ilegivel = e.message; } }
+  let b3 = null;
+  if (id.fonte?.id === "b3_mensal") {
+    try { b3 = resumirB3(await lerXlsx(await file.arrayBuffer())); if (!b3.rv.length && !b3.rf.length) ilegivel = "sem posições de ações nem de renda fixa"; }
+    catch (e) { ilegivel = e.message || "arquivo corrompido"; }
+  }
   const avisos = [];
+  if (ilegivel) avisos.push(["neg", id.fonte?.id === "b3_mensal"
+    ? `Não consegui ler este relatório (${esc(ilegivel)}). Baixe de novo na Área do Investidor da B3: Relatórios › Mensal › Excel.`
+    : `Não consegui ler este CSV (${esc(ilegivel)}). Exporte de novo pelo Nubank: Cartão › fatura fechada › Exportar fatura › CSV.`]);
   if (!id.fonte) avisos.push(["neg", "Não reconheci este arquivo. Use o CSV da fatura do Nubank ou o Excel da B3 com o nome original."]);
   const existente = jaExiste ? jaExiste.slice().sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)))[0] : null;
   if (existente) avisos.push(["warn", `${mesCurto(id.mes)} já está na nuvem (${esc(existente.name)}). Enviar substitui o conteúdo desse arquivo; o Drive guarda a versão anterior.`]);
@@ -152,7 +204,7 @@ export async function confirmarEnvio(file, el) {
   if (resumo && resumo.n === 0) avisos.push(["neg", "O CSV não tem lançamentos."]);
   // Fatura aberta: lançamentos depois do dia de fechamento do mês ainda não estão consolidados.
   if (resumo && id.mes && resumo.ate && resumo.ate > `${id.mes}-${String(CFG.ciclo.cartao.fechamento).padStart(2, "0")}`) avisos.push(["warn", "Há lançamentos depois do dia 15: pode ser a fatura ainda aberta. Prefira a fatura fechada."]);
-  const bloqueia = !id.fonte || (resumo && resumo.n === 0);
+  const bloqueia = !id.fonte || !!ilegivel || (resumo && resumo.n === 0);
 
   const fechar = abrirSheet("Enviar para a nuvem", `
     <div class="card">
@@ -162,6 +214,12 @@ export async function confirmarEnvio(file, el) {
         <div class="met"><div class="met-v num">${resumo.n}</div><div class="met-rot">Lançamentos</div><div class="met-d">${resumo.de ? `${resumo.de.split("-").reverse().join("/")} a ${resumo.ate.split("-").reverse().join("/")}` : ""}</div></div>
         <div class="met"><div class="met-v num">${brl(resumo.antigas)}</div><div class="met-rot">Parcelas antigas</div></div>
         <div class="met"><div class="met-v num">${brl(-resumo.pagamento)}</div><div class="met-rot">Pagamento recebido</div><div class="met-d">da fatura anterior</div></div>
+      </div>` : ""}
+      ${b3 && !ilegivel ? `<div class="metricas" style="margin-top:4px">
+        <div class="met"><div class="met-v num">${brl(b3.tot.rv)}</div><div class="met-rot">Ações, ETFs e fundos</div><div class="met-d">${b3.rv.length} ativos</div></div>
+        <div class="met"><div class="met-v num">${brl(b3.tot.rf)}</div><div class="met-rot">Renda fixa</div><div class="met-d">${b3.rf.length} títulos</div></div>
+        <div class="met"><div class="met-v num">${b3.neg.length}</div><div class="met-rot">Negociações</div><div class="met-d">${b3.temNegociacoes ? "na aba Negociações" : "sem aba de negociações"}</div></div>
+        <div class="met"><div class="met-v num">${brl(b3.tot.proventos)}</div><div class="met-rot">Proventos</div></div>
       </div>` : ""}
     </div>
     ${avisos.map(([t, txt]) => `<div class="callout ${t === "neg" ? "warn" : t}">${txt}</div>`).join("")}
@@ -274,7 +332,7 @@ function sheetConexao(c) {
       <div><span>Consentimento</span><b>${ep.vence ? new Date(ep.vence).toLocaleDateString("pt-BR") : "n/d"}</b></div>
     </div></div>
     ${(p.erros || []).length ? callout("Conexão com erro.", p.erros.map((e) => `${esc(e.item)}: ${esc(e.erro)}`).join("; ") + ". As outras seguiram normalmente; reconecte no Meu Pluggy se persistir.", "warn") : ""}
-    ${ep.status === "parada" ? callout("Sem sincronizar há " + Math.round(ep.dias) + " dias.", "O mais comum é a autorização do Google ter vencido (vale 7 dias com o app em teste): no computador, rode tools/configurar_pluggy.ps1 -Renovar. Se não for isso, confira a tarefa 'Financas - Open Finance' no Agendador do Windows.", "warn") : ""}
+    ${ep.status === "parada" ? callout("Sem sincronizar há " + Math.round(ep.dias) + " dias.", "O mais comum é a autorização do Google ter vencido (vale 7 dias com o app em teste): no computador, toque em Religar autorização do Google (seção Fatura do Nubank). Se não for isso, confira a tarefa 'Financas - Open Finance' no Agendador do Windows.", "warn") : ""}
     <div class="rotulo-grupo">Bancos</div>
     <div class="lista">${(p.itens || []).map((i) => lin(esc(i.banco), `${i.contas} ${i.contas === 1 ? "conta" : "contas"}${i.status ? ` · ${esc(STATUS_ITEM[i.status] || String(i.status).toLowerCase())}` : ""}`, i.consentimento_ate ? `até ${new Date(i.consentimento_ate).toLocaleDateString("pt-BR")}` : "")).join("")}</div>
     ${(p.faturas || []).length ? `<div class="rotulo-grupo">Faturas do Nubank gravadas</div>

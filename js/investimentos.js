@@ -98,7 +98,7 @@ export function premissas(e) {
 }
 function salvarPremissa(caminho, valor) {
   const s = JSON.parse(JSON.stringify(estado.config.premissas || {}));
-  delete s.schema; delete s.atualizado_em;
+  delete s.schema; delete s.atualizado_em; delete s.origem;
   const [g, k] = caminho.split(".");
   if (valor === null) { if (k && s[g]) { delete s[g][k]; if (!Object.keys(s[g]).length) delete s[g]; } else delete s[g]; }   // volta ao padrão
   else if (k) (s[g] ||= {})[k] = valor; else s[g] = valor;

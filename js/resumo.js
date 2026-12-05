@@ -8,7 +8,7 @@ import { sparkline, barras, kEixo } from "./charts.js";
 import { chips, segCard, ligar, anel, brief, semana, alerta } from "./ui.js";
 import { faixa } from "./investimentos.js";
 import { projecaoPlano, metaDe, proximoMes, horizonte } from "./cartao.js";
-import { situacao, estadoPluggy, confirmarEnvio } from "./dados.js";
+import { situacao, estadoPluggy, confirmarEnvio, blocoNubank, ligarNubank } from "./dados.js";
 import { ultimoReport } from "./report.js";
 
 // Seleções dentro da página (não mudam de tela).
@@ -48,6 +48,7 @@ export function renderResumo(el, ir) {
   ligar(el, "sel-integ", (k) => { sel.integ = k; re(); });
   $("#alertas-mais", el)?.addEventListener("click", () => { sel.alertasTodos = !sel.alertasTodos; re(); });
   $("#agora-arquivo", el)?.addEventListener("change", (ev) => { const f = ev.target.files?.[0]; if (f) confirmarEnvio(f, null); ev.target.value = ""; });
+  ligarNubank(el);
   desenharIntegrada(el, c, i);
 }
 
@@ -76,16 +77,16 @@ function painelAgora(c, i, ms) {
     const mes = mesLongo(somaMeses(p.s.ultimo || p.s.esp, 1));
     return `<div class="tile-escuro">
       <div class="agora-cab"><div><div class="eyebrow">Única coisa que depende de você · ${esc(p.f.origem)}</div><h2>Enviar ${esc(p.f.nome.toLowerCase())} de ${esc(mes)}</h2></div></div>
-      ${brief({ fazer: esc(p.f.passos.slice(0, 2).join(" ")), porque: p.f.id === "b3_mensal" ? "A B3 não oferece API para pessoa física: este arquivo é a única entrada manual do mês." : "Sem esse arquivo o report do mês não sai.", objetivo: `Report de ${esc(mes)} montado sozinho a partir do arquivo.`, proximo: "Pode salvar o arquivo em qualquer pasta do Drive: o app acha pelo nome e organiza." })}
-      <div class="acoes-tile"><label class="btn-acao" for="agora-arquivo">Enviar arquivo</label><input id="agora-arquivo" type="file" accept="${esc(p.f.tipos.join(","))}" hidden>
-        ${p.f.link ? `<a class="btn-texto claro" href="${esc(p.f.link.url)}" target="_blank" rel="noopener">${esc(p.f.link.rotulo)}</a>` : ""}</div>
+      ${brief({ fazer: p.f.id === "nubank" ? "Um dos dois botões abaixo: importar o CSV da fatura fechada ou, no computador, religar a autorização do Google." : esc(p.f.passos.slice(0, 2).join(" ")), porque: p.f.id === "b3_mensal" ? "A B3 não oferece API para pessoa física: este arquivo é a única entrada manual do mês." : "Sem esse arquivo o report do mês não sai.", objetivo: `Report de ${esc(mes)} montado sozinho a partir do arquivo.`, proximo: p.f.id === "nubank" ? "Religada a autorização, as próximas faturas chegam sozinhas depois do dia 15." : p.f.id === "b3_mensal" ? "No computador, basta deixar em Downloads: a sincronização diária sobe ao Drive. Ou envie por aqui." : "Pode salvar o arquivo em qualquer pasta do Drive: o app acha pelo nome e organiza." })}
+      ${p.f.id === "nubank" ? blocoNubank(true) : `<div class="acoes-tile"><label class="btn-acao" for="agora-arquivo">Enviar arquivo</label><input id="agora-arquivo" type="file" accept="${esc(p.f.tipos.join(","))}" hidden>
+        ${p.f.link ? `<a class="btn-texto claro" href="${esc(p.f.link.url)}" target="_blank" rel="noopener">${esc(p.f.link.rotulo)}</a>` : ""}</div>`}
     </div>`;
   }
   if (p?.tipo === "pluggy") {
     return `<div class="tile-escuro">
       <div class="agora-cab"><div><div class="eyebrow">Open Finance</div><h2>${p.ep.status === "erro" ? "Conexão com erro" : `Sincronização parada há ${Math.round(p.ep.dias)} dias`}</h2></div></div>
-      ${brief({ fazer: "No computador, rode <b>tools\\configurar_pluggy.ps1 -Renovar</b> e autorize o Google.", porque: "Em modo de teste, a autorização do Google vence a cada 7 dias; é ela que deixa a fatura chegar sozinha.", objetivo: "Fatura e saldos voltando a entrar todo dia às 7h30, sem upload.", proximo })}
-      <button class="btn-acao" data-ir="dados">Ver conexões</button>
+      ${brief({ fazer: "No computador, toque em <b>Religar autorização do Google</b> e autorize sua conta.", porque: "Em modo de teste, a autorização do Google vence a cada 7 dias; é ela que deixa a fatura chegar sozinha.", objetivo: "Fatura e saldos voltando a entrar todo dia às 7h30, sem upload.", proximo })}
+      ${blocoNubank(true)}
     </div>`;
   }
   if (p?.tipo === "report") {
@@ -214,7 +215,7 @@ function alertas(c, i) {
   // Open Finance: erro, parada ou consentimento perto de vencer.
   const ep = estadoPluggy();
   if (ep.status === "erro") out.push({ face: "cartao", nivel: "warn", t: "Open Finance com erro", d: esc(ep.p.erros.map((e) => e.item).join(", ")) + " · as outras conexões seguiram", ir: "dados" });
-  if (ep.status === "parada") out.push({ face: "cartao", nivel: "warn", t: `Open Finance parado há ${Math.round(ep.dias)} dias`, d: "a autorização do Google vence a cada 7 dias: rode configurar_pluggy.ps1 -Renovar no computador", ir: "dados" });
+  if (ep.status === "parada") out.push({ face: "cartao", nivel: "warn", t: `Open Finance parado há ${Math.round(ep.dias)} dias`, d: "a autorização do Google vence a cada 7 dias: toque em Religar autorização do Google no computador", ir: "dados" });
   if (ep.diasVence != null && ep.diasVence < 30) out.push({ face: "cartao", nivel: ep.diasVence < 7 ? "crit" : "warn", t: `Consentimento do Open Finance vence em ${Math.max(0, Math.round(ep.diasVence))} dias`, d: "renove no Meu Pluggy", ir: "dados" });
   return out.sort((a, b) => PESO[a.nivel] - PESO[b.nivel]);
 }

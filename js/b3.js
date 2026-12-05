@@ -130,24 +130,26 @@ export function historicoB3(progresso = () => { }) {
     const arqs = DEMO ? await listaDemo() : arquivosB3();
     const cache = ler(CHAVE) || {};
     const novo = {}, meses = {};
-    let feitos = 0;
+    let feitos = 0, semSessao = null;
     const fila = [...arqs];
     const trabalhar = async () => {
       while (fila.length) {
         const f = fila.shift(), k = `${f.id}@${f.modifiedTime}`;
         try {
           if (!cache[k]) {
+            if (semSessao) throw semSessao;
             const buf = DEMO ? await (await fetch(CFG.demo.b3 + encodeURIComponent(f.name))).arrayBuffer() : await baixarArquivo(f.id, true);
             cache[k] = resumirB3(await lerXlsx(buf));
           }
           novo[k] = cache[k]; meses[f.mes] = { ...cache[k], mes: f.mes, arquivo: f.name };
-        } catch (e) { meses[f.mes] = { mes: f.mes, arquivo: f.name, erro: e.message }; }
+        } catch (e) { if (e.sessao) semSessao = e; else meses[f.mes] = { mes: f.mes, arquivo: f.name, erro: e.message }; }
         progresso(++feitos, arqs.length);
       }
     };
     await Promise.all(Array.from({ length: 4 }, trabalhar));
-    gravar(CHAVE, novo);   // só o que ainda existe na nuvem
-    estado.b3 = meses;
+    if (!semSessao) gravar(CHAVE, novo);   // só o que ainda existe na nuvem (incompleto: mantém o cache)
+    estado.b3 = meses; estado.b3Incompleto = !!semSessao;
+    if (semSessao && !Object.keys(meses).length) { estado.b3 = null; throw semSessao; }
     return meses;
   })().finally(() => { carregando = null; }));
 }
