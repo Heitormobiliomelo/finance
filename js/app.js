@@ -1,19 +1,42 @@
 // Bootstrap: navegação por abas (com hash, para o botão voltar do Android), navigation bar
 // que colapsa o large title ao rolar, ajustes, atualização e service worker.
-import { $, $$, esc, ICONE, DEMO, FACES, estado, temDados, atualizarTudo, totalPendencias, on, sair, abrirSheet, dataCurta, mesCurto, CFG } from "./core.js";
+import { $, $$, esc, ICONE, DEMO, FACES, estado, temDados, atualizarTudo, on, sair, abrirSheet, dataCurta, mesCurto, CFG } from "./core.js";
+import { ultimoReport, carregarListaDemo } from "./report.js";
 import { renderResumo } from "./resumo.js";
 import { renderCartao } from "./cartao.js";
 import { renderInvest } from "./investimentos.js";
-import { renderDecisoes } from "./decisoes.js";
 import { renderDados, confirmarEnvio, situacao } from "./dados.js";
+import { renderReport } from "./report.js";
+import { renderExplorar } from "./explorar.js";
+import { renderEstrategia } from "./estrategia.js";
+import { secaoExecucao } from "./execucao.js";
 
+// v0.7: os reports (os mesmos do e-mail) moram nas abas Cartão e Investimentos, por seções; Explorar tem as
+// duas visões livres com filtros; Estratégia é o único lugar onde se decide algo. Execução vem da B3, sem confirmação.
 const ABAS = {
   resumo: { titulo: "Agora", icone: ICONE.resumo, render: (el) => renderResumo(el, (a, s) => ir(a, { sub: s })) },
-  cartao: { titulo: "Cartão", icone: ICONE.cartao, face: "cartao", render: renderCartao },
-  investimentos: { titulo: "Investimentos", icone: ICONE.invest, face: "investimentos", render: renderInvest },
-  decisoes: { titulo: "Decisões", icone: ICONE.decisao, render: renderDecisoes },
-  dados: { titulo: "Dados", icone: ICONE.nuvem, render: renderDados },
+  cartao: { titulo: "Cartão", icone: ICONE.cartao, render: (el, sub, irSub) => renderReport(el, "cartao", { titulo: "Cartão", sub, irSub,
+    semReport: (x) => (estado.faces.cartao.edicao ? renderCartao(x, sub, irSub) : semFace(x, "cartao", "Cartão")) }) },
+  investimentos: { titulo: "Investimentos", icone: ICONE.invest, render: (el, sub, irSub) => renderReport(el, "investimentos", { titulo: "Investimentos", sub, irSub, extra: [secaoExecucao],
+    semReport: (x) => (estado.faces.investimentos.edicao ? renderInvest(x, sub, irSub) : semFace(x, "investimentos", "Investimentos")) }) },
+  explorar: { titulo: "Explorar", icone: ICONE.explorar, render: renderExplorar },
+  estrategia: { titulo: "Estratégia", icone: ICONE.estrategia, render: renderEstrategia },
+  dados: { titulo: "Dados", icone: ICONE.nuvem, render: renderDados, fora: true },
 };
+const semFace = (el, f, t) => { el.innerHTML = `<h1 class="large-title">${t}</h1><div class="estado-face"><b>Sem report nem edição</b>${esc(estado.faces[f].erro || "Toque em atualizar para buscar no Drive.")}</div>`; };
+/** Rotas antigas (e botões das telas antigas) caem no lugar novo de cada coisa. */
+const ALIAS = {
+  "cartao/orcamento": ["estrategia", "cartao"], "explorar/c-orcamento": ["estrategia", "cartao"], "cartao/tendencia": ["estrategia", "cartao"],
+  "cartao/parcelas": ["explorar", "c-parcelas"], "cartao/simular": ["explorar", "c-simular"], "cartao/plano": ["explorar", "c-simular"], "cartao/mes": ["cartao", null],
+  "investimentos/premissas": ["estrategia", null], "investimentos/visao": ["explorar", "i-visao"], "investimentos/mes": ["explorar", "i-visao"],
+  "investimentos/evolucao": ["explorar", "i-historico"], "investimentos/acoes": ["explorar", "i-acoes"], "investimentos/carteira": ["explorar", "i-acoes"],
+  "investimentos/rf": ["explorar", "i-rf"], "investimentos/alocacao": ["explorar", "i-rf"], "investimentos/global": ["explorar", "i-global"],
+};
+function rota(a, s) {
+  if (a === "decisoes") return ["investimentos", null];
+  const x = ALIAS[`${a}/${s}`]; if (x) return x;
+  return [ABAS[a] ? a : "resumo", s];
+}
 const NOME_FACE = { cartao: "Cartão", investimentos: "Investimentos" };
 let aba = "resumo";
 let subAba = null;   // segmento dentro da aba: #cartao/plano
@@ -23,23 +46,24 @@ document.body.innerHTML = `
   <header class="navbar" id="navbar">
     <div class="titulo-inline" id="titulo-inline"></div>
     <div class="acoes">
+      <button class="btn-nav" id="btn-dados" aria-label="Dados e entradas">${ICONE.nuvem}<i class="badge" id="badge-dados" hidden></i></button>
       <button class="btn-nav" id="btn-atualizar" aria-label="Atualizar">${ICONE.atualizar}</button>
       <button class="btn-nav" id="btn-ajustes" aria-label="Ajustes e conta">${ICONE.ajustes}</button>
     </div>
   </header>
   <main id="tela" class="tela"></main>
   <nav class="tabbar" id="tabbar" role="tablist" aria-label="Seções" hidden>
-    ${Object.entries(ABAS).map(([k, a]) => `<button role="tab" data-aba="${k}" aria-selected="false">${a.icone}<span>${a.titulo}</span>${k === "decisoes" ? '<i class="badge" id="badge" hidden></i>' : k === "dados" ? '<i class="badge" id="badge-dados" hidden></i>' : ""}</button>`).join("")}
+    ${Object.entries(ABAS).filter(([, a]) => !a.fora).map(([k, a]) => `<button role="tab" data-aba="${k}" aria-selected="false">${a.icone}<span>${a.titulo}</span>${k === "cartao" || k === "investimentos" ? `<i class="ponto" id="novo-${k}" hidden></i>` : ""}</button>`).join("")}
   </nav>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>`;
 
 const tela = $("#tela");
 
-const lerHash = () => { const [a, s] = location.hash.slice(1).split("/"); return [ABAS[a] ? a : "resumo", s || null]; };
+const lerHash = () => { const [a, s] = location.hash.slice(1).split("/"); return rota(a, s || null); };
 const hashDe = (a, s) => `#${a}${s ? "/" + s : ""}`;
 
 function ir(nome, { historico = true, sub = null } = {}) {
-  if (!ABAS[nome]) nome = "resumo";
+  [nome, sub] = rota(nome, sub);
   aba = nome; subAba = sub;
   if (historico && location.hash !== hashDe(aba, subAba)) history.pushState(null, "", hashDe(aba, subAba));
   render();
@@ -60,15 +84,14 @@ function render() {
   $("#titulo-inline").textContent = ABAS[aba].titulo;
   const a = ABAS[aba];
   tela.classList.remove("tela"); void tela.offsetWidth; tela.classList.add("tela");
-  if (a.face && !estado.faces[a.face].edicao) {
-    tela.innerHTML = `<h1 class="large-title">${a.titulo}</h1><div class="estado-face"><b>Sem edição carregada</b>${esc(estado.faces[a.face].erro || "Toque em atualizar para buscar no Drive.")}</div>`;
-  } else a.render(tela, subAba, irSub);
+  $("#btn-dados").classList.toggle("ativo", aba === "dados");
+  a.render(tela, subAba, irSub);
   badge();
 }
 
 function badge() {
-  const n = totalPendencias(), b = $("#badge");
-  b.hidden = !n; b.textContent = n;
+  // Ponto azul: report novo ainda não aberto.
+  for (const f of FACES) { const r = ultimoReport(f), p = $(`#novo-${f}`); if (p) p.hidden = !(r && !r.lido); }
   // Dados: entradas obrigatórias que já deveriam estar na nuvem e não estão.
   const d = estado.inventario ? CFG.fontes.filter((f) => f.obrigatoria && situacao(f).atraso > 0).length : 0, bd = $("#badge-dados");
   bd.hidden = !d; bd.textContent = d;
@@ -137,18 +160,28 @@ function ajustes() {
 
 // ---------- Eventos ----------
 $$("#tabbar button").forEach((b) => b.addEventListener("click", () => ir(b.dataset.aba)));
+// Filtro escolhido fora da tela (ex.: "24 meses" no fim da fileira) rola para a vista sempre que uma fileira de chips nasce.
+const centrarChips = () => $$(".chips:not([data-c])").forEach((c) => {
+  c.dataset.c = "1";
+  const s = c.querySelector('[aria-selected="true"]');
+  if (s && s.offsetLeft + s.offsetWidth > c.clientWidth) c.scrollLeft = s.offsetLeft - 16;
+});
+new MutationObserver(() => requestAnimationFrame(centrarChips)).observe(document.body, { childList: true, subtree: true });
 $("#btn-atualizar").addEventListener("click", atualizar);
+$("#btn-dados").addEventListener("click", () => ir("dados"));
 $("#btn-ajustes").addEventListener("click", ajustes);
 window.addEventListener("popstate", () => { const [a, s] = lerHash(); ir(a, { historico: false, sub: s }); });
 window.addEventListener("scroll", () => $("#navbar").classList.toggle("rolou", scrollY > 36), { passive: true });
 let rT = null;
-window.addEventListener("resize", () => { clearTimeout(rT); rT = setTimeout(() => { if (aba !== "decisoes") render(); }, 200); });
+// Redesenha os gráficos na largura nova, mas nunca com o teclado aberto (no Android, o teclado também dispara resize).
+let larg = innerWidth;
+window.addEventListener("resize", () => { clearTimeout(rT); rT = setTimeout(() => { if (Math.abs(innerWidth - larg) < 40 || document.activeElement?.matches?.("input,select,textarea")) return; larg = innerWidth; render(); }, 200); });
 
 // ---------- Início ----------
 [aba, subAba] = lerHash();
 history.replaceState(null, "", `${location.search}${hashDe(aba, subAba)}`);
 render();
-if (DEMO) atualizar();
+if (DEMO) carregarListaDemo().then(atualizar);
 receberCompartilhado();
 
 /** Arquivo compartilhado pelo Android (Web Share Target): o service worker guarda e redireciona para #dados/compartilhado. */

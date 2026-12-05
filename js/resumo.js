@@ -3,12 +3,13 @@
 // "Placar do Time": cards com seletor interno, alertas com "Ver", faixa da semana.
 // v0.4 (menos carga): título do tile é a própria ação; dois indicadores acionáveis; alertas top 3;
 // sobe e desce saiu daqui (foi para as faces).
-import { $, esc, brl, brlD, brlK, pct, pp, cls, clsGasto, n1, mesCurto, mesLongo, somaMeses, ICONE, estado, totalPendencias, pendencias, atraso, CFG, edicaoEsperada, FACES } from "./core.js";
+import { $, esc, brl, brlD, brlK, pct, pp, cls, clsGasto, n1, mesCurto, mesLongo, somaMeses, ICONE, estado, atraso, CFG, edicaoEsperada, FACES } from "./core.js";
 import { sparkline, barras, kEixo } from "./charts.js";
 import { chips, segCard, ligar, anel, brief, semana, alerta } from "./ui.js";
 import { faixa } from "./investimentos.js";
 import { projecaoPlano, metaDe, proximoMes, horizonte } from "./cartao.js";
-import { situacao, estadoPluggy } from "./dados.js";
+import { situacao, estadoPluggy, confirmarEnvio } from "./dados.js";
+import { ultimoReport } from "./report.js";
 
 // Seleções dentro da página (não mudam de tela).
 const sel = { cartao: "mes", invest: "mes", alertas: "todos", alertasTodos: false, integ: "valor" };
@@ -46,63 +47,60 @@ export function renderResumo(el, ir) {
   ligar(el, "sel-alertas", (k) => { sel.alertas = k; sel.alertasTodos = false; re(); });
   ligar(el, "sel-integ", (k) => { sel.integ = k; re(); });
   $("#alertas-mais", el)?.addEventListener("click", () => { sel.alertasTodos = !sel.alertasTodos; re(); });
+  $("#agora-arquivo", el)?.addEventListener("change", (ev) => { const f = ev.target.files?.[0]; if (f) confirmarEnvio(f, null); ev.target.value = ""; });
   desenharIntegrada(el, c, i);
 }
 
 // ---------- Painel "Agora" (tile escuro) ----------
-const PRIORIDADE = { VENDER: 0, COMPRAR: 0, DECIDIR: 1, CLASSIFICAR: 2, INFORMAR: 3, RESPONDER: 3, MANTER: 4 };
-function proximaDecisao() {
-  const fila = [];
-  for (const f of FACES) {
-    const e = estado.faces[f].edicao; if (!e) continue;
-    const r = estado.registro[f][e.edicao] || {};
-    (e.registro || []).forEach((it, idx) => { if (!it.acompanhar && !r[it.id]?.valor) fila.push({ f, e, it, p: (PRIORIDADE[it.ordem] ?? 5) * 100 + idx }); });
+// v0.7: nada para confirmar. A prioridade é, nesta ordem: uma entrada que só você pode trazer (o .xlsx da B3,
+// porque a B3 não tem API para pessoa física) ou o Open Finance parado; depois, um report novo para ler.
+function prioridade(c, i, ms) {
+  if (estado.inventario) {
+    for (const f of CFG.fontes.filter((x) => x.obrigatoria)) {
+      const s = situacao(f);
+      const automatica = f.id === "nubank" && estadoPluggy().status === "ativa";
+      if (s.atraso > 0 && !automatica) return { tipo: "entrada", f, s };
+    }
   }
-  return fila.sort((a, b) => a.p - b.p)[0] || null;
-}
-
-/** Título curto = a ação. O "o que fazer" diz o gesto concreto, não repete o título. */
-function acaoDe(it) {
-  const o = it.ordem;
-  if (o === "VENDER" || o === "COMPRAR") return { titulo: `${o === "VENDER" ? "Vender" : "Comprar"} ${it.item}`, fazer: `Executar na corretora${it.referencia ? ` (${o === "VENDER" ? "posição" : "valor"} ${esc(it.referencia).replace(/^alvo /, "")})` : ""} e registrar aqui.` };
-  if (o === "CLASSIFICAR") return { titulo: `Classificar ${it.item}`, fazer: `Escolher a categoria certa${it.referencia ? ` para ${esc(it.referencia)}` : ""}.` };
-  if (o === "DECIDIR") return { titulo: it.item, fazer: `Definir e registrar${it.referencia ? ` (referência ${esc(it.referencia)})` : ""}.` };
-  return { titulo: it.item, fazer: `Responder${it.referencia ? ` (${esc(it.referencia)})` : ""}.` };
+  const ep = estadoPluggy();
+  if (ep.status === "parada" || ep.status === "erro") return { tipo: "pluggy", ep };
+  for (const f of ["investimentos", "cartao"]) { const r = ultimoReport(f); if (r && !r.lido) return { tipo: "report", face: f, r }; }
+  return null;
 }
 
 function painelAgora(c, i, ms) {
-  const total = FACES.reduce((s, f) => s + (estado.faces[f].edicao?.registro || []).filter((it) => !it.acompanhar).length, 0);
-  const pend = totalPendencias();
-  const prox = proximaDecisao();
-  // O objetivo e o próximo passo acompanham a face da decisão.
-  const e = c.edicao;
-  const objCartao = e ? `Fatura de ${mesCurto(proximoMes(e))} até ${brl(metaDe(e, proximoMes(e)))}. A última fechou em ${brl(e.fatura.atual)}.` : "Meta do cartão indisponível.";
-  const cons = (i.edicao?.cards || []).find((x) => x.id === "consolidado");
-  const objInvest = cons && cons.carteira_pct != null && cons.benchmark_pct != null
-    ? `Consolidado ${cons.carteira_pct >= cons.benchmark_pct ? "acima" : "abaixo"} do ${cons.benchmark_nome}: ${pct(cons.carteira_pct, 1)} vs ${pct(cons.benchmark_pct, 1)} em ${cons.janela}.` : objCartao;
-  const rep = (f) => ms.find((m) => m.face === f && m.report);
-  if (!prox) {
-    const m0 = ms[0];
+  const p = prioridade(c, i, ms);
+  const m0 = ms[0];
+  const proximo = m0 ? `${esc(m0.t)}, ${esc(m0.quando)}.` : "Sem marcos próximos.";
+  if (p?.tipo === "entrada") {
+    const mes = mesLongo(somaMeses(p.s.ultimo || p.s.esp, 1));
     return `<div class="tile-escuro">
-      <div class="agora-cab"><div><div class="eyebrow">Em dia</div><h2>Nada pendente</h2></div>${anel(1, { tam: 52, rotulo: "Decisões respondidas" })}</div>
-      ${brief({ fazer: "Acompanhar a fatura aberta.", porque: "Todas as decisões pedidas pelos reports foram respondidas.", objetivo: esc(objCartao), proximo: m0 ? `${esc(m0.t)}, ${esc(m0.quando)}.` : "Sem marcos próximos." })}
+      <div class="agora-cab"><div><div class="eyebrow">Única coisa que depende de você · ${esc(p.f.origem)}</div><h2>Enviar ${esc(p.f.nome.toLowerCase())} de ${esc(mes)}</h2></div></div>
+      ${brief({ fazer: esc(p.f.passos.slice(0, 2).join(" ")), porque: p.f.id === "b3_mensal" ? "A B3 não oferece API para pessoa física: este arquivo é a única entrada manual do mês." : "Sem esse arquivo o report do mês não sai.", objetivo: `Report de ${esc(mes)} montado sozinho a partir do arquivo.`, proximo: "Pode salvar o arquivo em qualquer pasta do Drive: o app acha pelo nome e organiza." })}
+      <div class="acoes-tile"><label class="btn-acao" for="agora-arquivo">Enviar arquivo</label><input id="agora-arquivo" type="file" accept="${esc(p.f.tipos.join(","))}" hidden>
+        ${p.f.link ? `<a class="btn-texto claro" href="${esc(p.f.link.url)}" target="_blank" rel="noopener">${esc(p.f.link.rotulo)}</a>` : ""}</div>
     </div>`;
   }
-  const a = acaoDe(prox.it), r = rep(prox.f);
-  const b = {
-    fazer: a.fazer,
-    porque: esc(prox.it.racional || "O report pediu esta resposta para a próxima edição."),
-    objetivo: esc(prox.f === "investimentos" ? objInvest : objCartao),
-    proximo: r ? `${esc(r.t)} ${esc(r.frase)} ${prox.f === "investimentos" ? "confere a execução na B3" : "aplica a classificação"}.` : "O próximo report reconcilia a resposta.",
-  };
+  if (p?.tipo === "pluggy") {
+    return `<div class="tile-escuro">
+      <div class="agora-cab"><div><div class="eyebrow">Open Finance</div><h2>${p.ep.status === "erro" ? "Conexão com erro" : `Sincronização parada há ${Math.round(p.ep.dias)} dias`}</h2></div></div>
+      ${brief({ fazer: "No computador, rode <b>tools\\configurar_pluggy.ps1 -Renovar</b> e autorize o Google.", porque: "Em modo de teste, a autorização do Google vence a cada 7 dias; é ela que deixa a fatura chegar sozinha.", objetivo: "Fatura e saldos voltando a entrar todo dia às 7h30, sem upload.", proximo })}
+      <button class="btn-acao" data-ir="dados">Ver conexões</button>
+    </div>`;
+  }
+  if (p?.tipo === "report") {
+    const nome = p.face === "cartao" ? "cartão" : "investimentos";
+    return `<div class="tile-escuro">
+      <div class="agora-cab"><div><div class="eyebrow">Report novo · ${esc(nome)} · ${esc(mesLongo(p.r.mes))}</div><h2>${esc(p.r.titulo || `O report de ${nome} de ${mesCurto(p.r.mes)} chegou`)}</h2></div></div>
+      <p class="tile-texto">O mesmo report do e-mail, por seções. Nada a confirmar: a execução é conferida na B3.</p>
+      <button class="btn-acao" data-ir="${p.face}">Ler o report</button>
+    </div>`;
+  }
+  const ult = ["investimentos", "cartao"].map((f) => ({ f, r: ultimoReport(f) })).filter((x) => x.r);
   return `<div class="tile-escuro">
-    <div class="agora-cab">
-      <div><div class="eyebrow">Prioridade · ${prox.f === "cartao" ? "Cartão" : "Investimentos"}</div>
-        <h2>${esc(a.titulo)}</h2></div>
-      ${anel(total ? (total - pend) / total : 1, { tam: 52, rotulo: "Decisões respondidas", texto: `${total - pend}/${total}` })}
-    </div>
-    ${brief(b)}
-    <button class="btn-acao" data-ir="decisoes" data-sub="${prox.f}:${esc(prox.it.id)}">Responder</button>
+    <div class="agora-cab"><div><div class="eyebrow">Em dia</div><h2>Nada depende de você agora</h2></div>${anel(1, { tam: 52, rotulo: "Entradas em dia", texto: "✓" })}</div>
+    ${ult.length ? `<div class="tile-lista">${ult.map((x) => `<button class="tile-linha" data-ir="${x.f}"><span>${x.f === "cartao" ? "Cartão" : "Investimentos"} · ${esc(mesCurto(x.r.mes))}</span><b>${esc(x.r.titulo || "Abrir o report")}</b></button>`).join("")}</div>` : ""}
+    <p class="tile-texto">Próximo: ${proximo}</p>
   </div>`;
 }
 
@@ -117,7 +115,7 @@ function cardCartao(st) {
   const acima = fech.filter((s) => s.fatura > metaDe(e, s.mes)).length;
   return `<div class="card" style="margin-top:0">
     <div class="card-cab"><h3><span class="icone-face cartao">${ICONE.cartao}</span>Cartão</h3>${segCard("sel-cartao", [["mes", mesCurto(e.edicao)], ["12m", "12m"]], sel.cartao)}</div>
-    <button class="mini" data-ir="cartao" data-sub="${sel.cartao === "mes" ? "mes" : "orcamento"}" aria-label="Abrir Cartão">
+    <button class="mini" data-ir="${sel.cartao === "mes" ? "cartao" : "estrategia"}" data-sub="${sel.cartao === "mes" ? "" : "cartao"}" aria-label="Abrir Cartão">
       <div class="tile-corpo" style="margin-top:0">
         <div><div class="rotulo">${sel.cartao === "mes" ? "Fatura fechada" : "Média de 12 meses"}</div>
           <div class="valor num" style="font:600 28px/34px var(--font-rounded)">${brl(valor)}</div>
@@ -146,7 +144,7 @@ function cardInvest(st) {
        <div class="linha num"><span class="${cls(gap)}">${pp(gap)}</span> vs ${pct(cons?.benchmark_pct, 1)}</div>`;
   return `<div class="card">
     <div class="card-cab"><h3><span class="icone-face invest">${ICONE.invest}</span>Investimentos</h3>${segCard("sel-invest", [["mes", mesCurto(e.edicao)], ["12m", "12m"]], sel.invest)}</div>
-    <button class="mini" data-ir="investimentos" data-sub="visao" aria-label="Abrir Investimentos">
+    <button class="mini" data-ir="${sel.invest === "mes" ? "investimentos" : "explorar"}" data-sub="${sel.invest === "mes" ? "" : "i-historico"}" aria-label="Abrir Investimentos">
       <div class="tile-corpo" style="margin-top:0"><div>${corpo}</div>${sparkline(twr, { ref: 0, cor: "var(--face-invest)" })}</div>
     </button>
     ${aviso("investimentos")}
@@ -193,7 +191,7 @@ function alertas(c, i) {
     (ec.categorias || []).filter((k) => k.teto && k.media_12m > k.teto).sort((a, b) => b.media_12m / b.teto - a.media_12m / a.teto).slice(0, 3)
       .forEach((k) => out.push({ face: "cartao", nivel: k.media_12m > 2 * k.teto ? "crit" : "warn", t: `${esc(k.nome)} ${n1(k.media_12m / k.teto)}x o teto`, d: `média 12m ${brl(k.media_12m)} · teto ${brl(k.teto)} · excesso ${brl(k.media_12m - k.teto)}/mês`, ir: "cartao", sub: "simular" }));
     const div = (ec.natureza || []).find((n) => n.id === "diversos");
-    if (div && div.valor / ec.fatura.atual > 0.05) out.push({ face: "cartao", nivel: "warn", t: `Diversos em ${Math.round((div.valor / ec.fatura.atual) * 100)}% da fatura`, d: `teto de 5% · ${pendencias("cartao")} itens para classificar`, ir: "decisoes", sub: "cartao" });
+    if (div && div.valor / ec.fatura.atual > 0.05) out.push({ face: "cartao", nivel: "warn", t: `Diversos em ${Math.round((div.valor / ec.fatura.atual) * 100)}% da fatura`, d: "teto de 5% · veja os lançamentos sem categoria", ir: "explorar", sub: "c-gastos" });
   }
   if (ei) {
     (ei.efetividade?.itens || []).filter((k) => /NÃO|NAO/.test(k.status)).forEach((k) => out.push({ face: "investimentos", nivel: "crit", t: `${esc(k.papel)} não executado`, d: esc(k.recomendado), ir: "investimentos", sub: "acoes" }));
@@ -302,7 +300,7 @@ function marcos(hoje) {
   const temEdicao = (face) => (dt) => (estado.faces[face].edicao?.edicao || "") >= edicaoEsperada(face, dt);
   const amDe = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
   const naNuvem = (id, desloc) => (dt) => { const f = CFG.fontes.find((x) => x.id === id); return !!(f && estado.inventario && situacao(f).porMes[somaMeses(amDe(dt), desloc)]); };
-  add(C.cartao.fechamento, "Fatura do cartão fecha", "Exportar o CSV da fatura fechada", "cartao", false, naNuvem("nubank", 0));
+  add(C.cartao.fechamento, "Fatura do cartão fecha", estadoPluggy().status === "ativa" ? "Chega sozinha pelo Open Finance" : "Exportar o CSV da fatura fechada", "cartao", false, naNuvem("nubank", 0));
   add(C.cartao.report, "Report do cartão", (dt) => `Fatura de ${mesCurto(edicaoEsperada("cartao", dt))}`, "cartao", true, temEdicao("cartao"));
   add(C.investimentos.lembrete, "Lembrete de investimentos", "Baixar o relatório consolidado da B3", "investimentos", false, naNuvem("b3_mensal", -1));
   add(C.investimentos.report, "Report de investimentos", (dt) => `Fechamento de ${mesCurto(edicaoEsperada("investimentos", dt))}`, "investimentos", true, temEdicao("investimentos"));

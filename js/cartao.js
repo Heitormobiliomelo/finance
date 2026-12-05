@@ -100,12 +100,12 @@ const COR_NAT = { compressivel: "var(--serie-2)", prioritario: "var(--serie-1)",
 
 function destinoAlavanca(a) {
   const t = (a.titulo + " " + a.texto).toLowerCase();
-  if (t.includes("diversos") || t.includes("classific")) return { botao: "Classificar", ir: "decisoes", sub: "cartao" };
+  if (t.includes("diversos") || t.includes("classific")) return { botao: "Ver gastos", ir: "explorar", sub: "c-gastos" };
   if (t.includes("parcela")) return { botao: "Ver parcelas", ir: "cartao", sub: "parcelas" };
   return { botao: "Simular", ir: "cartao", sub: "simular" };
 }
 
-function telaMes(el, e) {
+export function telaMes(el, e) {
   const f = e.fatura, meta = metaDe(e, e.edicao), mot = motivosMes(e, e.edicao);
   const gap = f.atual - meta, varMes = f.anterior != null ? f.atual - f.anterior : null;
   const escala = Math.max(f.atual, meta) * 1.08;
@@ -243,7 +243,7 @@ function sheetMotivos(e, ym) {
 // =====================================================================
 const selOrc = { janela: 12 };
 
-function telaOrcamento(el, e) {
+export function telaOrcamento(el, e) {
   const prox = proximoMes(e), metasCfg = metasCartao(e);
   const meta = metaDe(e, prox), desde = desdeDe(e, prox);
   const parc = (e.parcelas_futuras || []).find((p) => p.mes === prox)?.valor || 0;
@@ -341,7 +341,7 @@ function telaOrcamento(el, e) {
 // =====================================================================
 const selParc = { filtro: "ate", todos: false };
 
-function telaParcelas(el, e) {
+export function telaParcelas(el, e) {
   const hz = horizonte(e);
   const fut = e.parcelas_futuras || [];
   const janelaMeta = fut.filter((p) => p.mes > e.edicao && p.mes <= hz);
@@ -391,9 +391,9 @@ function telaParcelas(el, e) {
     ${(e.diversos_top || []).length ? `<section class="secao">
       <div class="secao-cab"><h2>Sem categoria</h2><span class="acessorio">acumulado</span></div>
       <div class="card">
-        ${acaoLinha({ titulo: `${e.diversos_top.length} estabelecimentos em Diversos`, texto: e.diversos_top.slice(0, 3).map((d) => `${d.estabelecimento} ${brl(d.valor)}`).join(" · "), impacto: brl(soma(e.diversos_top.map((d) => ({ valor: d.valor })))), impactoRot: "acumulado sem categoria", botao: "Classificar", ir: "decisoes", sub: "cartao" })}
+        ${acaoLinha({ titulo: `${e.diversos_top.length} estabelecimentos em Diversos`, texto: e.diversos_top.slice(0, 3).map((d) => `${d.estabelecimento} ${brl(d.valor)}`).join(" · "), impacto: brl(soma(e.diversos_top.map((d) => ({ valor: d.valor })))), impactoRot: "acumulado sem categoria", botao: "Ver gastos", ir: "explorar", sub: "c-gastos" })}
       </div>
-      <p class="rodape-secao">Nada é reclassificado sem a sua confirmação.</p>
+      <p class="rodape-secao">O Cowork classifica no report com as regras que você já deu; no Explorar dá para ver cada lançamento.</p>
     </section>` : ""}`;
 
   ligar(el, "sel-parc", (k) => { selParc.filtro = k; selParc.todos = false; telaParcelas(el, e); });
@@ -431,7 +431,7 @@ export function projecaoPlano(e) {
   return { mes, total: consumo + parc, consumo, parc, meta: metaDe(e, mes), ajustado: Object.keys(salvo).length > 0 };
 }
 
-function telaSimular(el, e) {
+export function telaSimular(el, e) {
   const { consumoBase, cats, fixo } = baseSimulacao(e);
   const chave = `cartao:plano:${e.edicao}`;
   const salvo = ler(chave) || {};

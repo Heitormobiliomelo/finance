@@ -1,6 +1,7 @@
 // Núcleo: formatação, armazenamento local, login Google, Drive e registro de decisões.
 // Sem dependências e sem backend: os dados vão do Drive direto para o aparelho.
 import { adaptarEstado } from "./adaptador.js";
+import { categorizar, usarTaxonomia } from "./taxonomia.js";
 
 export const CFG = window.FINANCAS_CONFIG;
 export const DEMO = new URLSearchParams(location.search).has("demo");
@@ -50,6 +51,8 @@ export const ICONE = {
   nuvem: '<svg viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/><path d="M12 15.5v-5M9.8 12.6 12 10.4l2.2 2.2"/></svg>',
   atualizar: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>',
   ajustes: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="8" cy="12" r=".6" fill="currentColor"/><circle cx="12" cy="12" r=".6" fill="currentColor"/><circle cx="16" cy="12" r=".6" fill="currentColor"/></svg>',
+  explorar: '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/><path d="M7.5 12.5v-2M10.5 12.5v-4M13.5 12.5v-3"/></svg>',
+  estrategia: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8" fill="currentColor"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg>',
   fechar: '<svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg>',
 };
@@ -140,6 +143,8 @@ async function listar(q, orderBy = "name desc") {
   return out;
 }
 const baixar = async (id) => (await drive(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).text();
+/** Conteúdo de um arquivo do Drive, como texto ou ArrayBuffer (xlsx). */
+export const baixarArquivo = async (id, binario = false) => { const r = await drive(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`); return binario ? r.arrayBuffer() : r.text(); };
 const naPasta = (pasta) => `'${pasta}' in parents and trashed = false`;
 const emPastas = (ids) => `(${ids.map((i) => `'${i}' in parents`).join(" or ")}) and trashed = false`;
 const configurada = (fc) => fc?.pasta && !fc.pasta.startsWith("COLE_AQUI");
@@ -197,8 +202,29 @@ async function carregarFaceDemo(face) {
 /** Lista, uma vez, todas as pastas das fontes e das faces. Fica em cache no aparelho. */
 async function carregarInventario() {
   if (DEMO) return (await (await fetch(CFG.demo.inventario)).json()).files;
-  const ids = [...new Set([...CFG.fontes.flatMap((f) => f.pastas), ...Object.values(CFG.faces).map((f) => f.pasta)])];
-  return listar(emPastas(ids), "modifiedTime desc");
+  const ids = [...new Set([...CFG.fontes.flatMap((f) => f.pastas), ...Object.values(CFG.faces).map((f) => f.pasta), ...Object.values(CFG.reports || {}).flatMap((r) => r.pastas)])];
+  const inv = await listar(emPastas(ids), "modifiedTime desc");
+  try { await organizarEntradas(inv); } catch { /* sem rede ou sem permissão: tenta de novo na próxima atualização */ }
+  return inv;
+}
+
+/** Entrada salva em qualquer lugar do Drive (ex.: o .xlsx da B3 baixado direto em "Meu Drive") é achada
+ *  pelo nome e movida para a pasta da fonte, onde o app e o Cowork leem. Só arquivos dos últimos 120 dias,
+ *  para nunca varrer arquivo antigo guardado de propósito em outro lugar. Mover é reversível. */
+async function organizarEntradas(inv) {
+  const desde = new Date(Date.now() - 120 * 864e5).toISOString();
+  const movidos = [];
+  for (const f of CFG.fontes.filter((x) => x.buscaNome)) {
+    const re = new RegExp(f.padrao, "i");
+    const achados = await listar(`name contains '${f.buscaNome}' and trashed = false and modifiedTime > '${desde}' and mimeType != 'application/vnd.google-apps.folder'`, "modifiedTime desc");
+    for (const a of achados) {
+      if (!re.test(a.name) || f.pastas.some((p) => a.parents?.includes(p))) continue;
+      const q = new URLSearchParams({ addParents: f.pastas[0], removeParents: (a.parents || []).join(","), fields: "id,name,modifiedTime,createdTime,size,mimeType,parents" });
+      const novo = await (await drive(`https://www.googleapis.com/drive/v3/files/${a.id}?${q}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+      inv.unshift(novo); movidos.push(a.name);
+    }
+  }
+  if (movidos.length) emit("status", { txt: `${movidos.length === 1 ? movidos[0] + " foi movido" : movidos.length + " arquivos foram movidos"} para a pasta certa no Drive` });
 }
 
 // ---------- Histórico do cartão a partir dos CSVs na nuvem ----------
@@ -234,7 +260,8 @@ export function resumirFatura(txt) {
   const ix = (k) => cab.findIndex((c) => c.trim().toLowerCase() === k);
   const iT = ix("title"), iA = ix("amount"), iD = ix("date");
   if (iT < 0 || iA < 0) throw new Error("CSV sem as colunas title e amount.");
-  const r = { total: 0, avista: 0, novas: 0, antigas: 0, n: 0, pagamento: 0, de: null, ate: null, maiores: [] };
+  // l = lançamentos [data, título, valor, categoria] para o Explorar (taxonomia do pipeline, mesma do report).
+  const r = { total: 0, avista: 0, novas: 0, antigas: 0, n: 0, pagamento: 0, de: null, ate: null, maiores: [], l: [] };
   const todos = [];
   for (const c of ls) {
     const t = (c[iT] || "").trim(); if (!t) continue;
@@ -244,11 +271,29 @@ export function resumirFatura(txt) {
     const m = t.match(/parcela\s+(\d+)\s*\/\s*(\d+)/i);
     if (m) r[+m[1] === 1 ? "novas" : "antigas"] += v; else r.avista += v;
     if (v > 0) todos.push({ t, v: Math.round(v * 100) / 100, parcela: m ? `${m[1]}/${m[2]}` : null });
+    r.l.push([c[iD] || "", t, Math.round(v * 100) / 100, categorizar(t)]);
     const d = c[iD]; if (d) { if (!r.de || d < r.de) r.de = d; if (!r.ate || d > r.ate) r.ate = d; }
   }
   r.maiores = todos.sort((a, b) => b.v - a.v).slice(0, 6);   // explicam o mês na aba Orçamento
   return r;
 }
+/** Regras de categoria (taxonomia_cartao.json, privado, no Drive). Devolve a versão em uso, que entra na
+ *  chave do cache das faturas: regra nova recategoriza tudo sozinho. Sem arquivo, vale a última guardada. */
+async function carregarTaxonomia(inv) {
+  const salvo = ler("taxonomia");
+  let k = salvo?.k || "sem", dados = salvo?.dados || null;
+  if (DEMO) {
+    try { dados = await (await fetch(CFG.demo.taxonomia)).json(); k = "demo"; } catch { /* demonstração sem regras */ }
+  } else {
+    const f = inv.filter((x) => x.name === "taxonomia_cartao.json").sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)))[0];
+    const kf = f && `${f.id}@${f.modifiedTime}`;
+    if (f && kf !== salvo?.k) {
+      try { dados = JSON.parse(await baixar(f.id)); k = kf; gravar("taxonomia", { k, dados }); } catch { /* fica a guardada */ }
+    }
+  }
+  return usarTaxonomia(dados) ? k : "sem";
+}
+
 /** Baixa (com cache por id + data de modificação) e resume todas as faturas da nuvem. */
 async function carregarHistoricoCartao(inv) {
   const fonte = CFG.fontes.find((f) => f.id === "nubank"); const re = new RegExp(fonte.padrao, "i");
@@ -259,11 +304,12 @@ async function carregarHistoricoCartao(inv) {
     if (!porMes[ym] || String(f.modifiedTime) > String(porMes[ym].modifiedTime)) porMes[ym] = f;
   });
   const arqs = Object.values(porMes);
-  const cache = ler("cartao:historico2") || {};
+  const tx = await carregarTaxonomia(inv);
+  const cache = ler("cartao:historico3") || {};
   const out = {};
   await Promise.all(arqs.map(async (f) => {
     const [, a, m] = f.name.match(re); const ym = `${a}-${m}`;
-    const chave = `${f.id}@${f.modifiedTime}`;
+    const chave = `${f.id}@${f.modifiedTime}@${tx}`;
     if (!cache[chave]) {
       const txt = DEMO ? await (await fetch(CFG.demo.csvCartao + f.name)).text() : await baixar(f.id);
       cache[chave] = resumirFatura(txt);
@@ -271,9 +317,10 @@ async function carregarHistoricoCartao(inv) {
     out[ym] = { ...cache[chave], arquivo: f.name, id: f.id };
   }));
   // poda chaves que não existem mais
-  const vivas = new Set(arqs.map((f) => `${f.id}@${f.modifiedTime}`));
+  const vivas = new Set(arqs.map((f) => `${f.id}@${f.modifiedTime}@${tx}`));
   Object.keys(cache).forEach((k) => { if (!vivas.has(k)) delete cache[k]; });
-  gravar("cartao:historico2", cache);
+  gravar("cartao:historico3", cache);
+  try { localStorage.removeItem("fin:cartao:historico2"); } catch { /* chave antiga */ }
   return out;
 }
 

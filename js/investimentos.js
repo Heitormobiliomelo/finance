@@ -129,7 +129,7 @@ const SERIES = [
 ];
 const COR_CL = { rf: "var(--serie-3)", brasil: "var(--serie-2)", eua: "var(--serie-1)", china: "var(--serie-4)" };
 
-function telaVisao(el, e) {
+export function telaVisao(el, e) {
   const p = e.patrimonio || {}, x = exposicao(e), P = premissas(e);
   const varP = p.atual != null && p.anterior != null ? p.atual - p.anterior : null;
   const dataBase = e.data_base ? e.data_base.split("-").reverse().join("/") : "";
@@ -375,7 +375,7 @@ export function movimentos(e, P) {
   return { ordens, trocas, saidas, entradas, manter, monitorar, semVotoLista, giro, custo, tetoRestante: teto, vendasOrdensIsentas, consensoParcial: /top|bloquead/i.test(`${cons?.fonte} ${cons?.advfn}`) };
 }
 
-function telaAcoes(el, e) {
+export function telaAcoes(el, e) {
   const P = premissas(e), E = P.execucao, x = exposicao(e);
   const serie = estado.faces.investimentos.serie || [];
   const tr = trackRecord(serie, selAc.janela);
@@ -402,7 +402,7 @@ function telaAcoes(el, e) {
         objetivo: esc(resumoTR),
         proximo: `Report do dia ${CFG.ciclo.investimentos.report} confere o consenso completo e a execução na B3.`,
       })}
-      ${ordensAbertas.length ? `<button class="btn-acao" data-ir="decisoes" data-sub="investimentos">Registrar execução</button>` : ""}
+      ${ordensAbertas.length ? `<p class="rodape-secao" style="margin:12px 0 0;color:var(--tile-ink-2)">A execução aparece sozinha no report, na seção Execução, quando a B3 registrar a ordem.</p>` : ""}
     </div>
 
     <section class="secao">
@@ -507,7 +507,7 @@ function teseHtml(e) {
       </div>
       ${t.gatilho ? callout(t.aceso ? "Gatilho aceso na letra." : "Gatilho.", esc(t.gatilho), t.aceso ? "warn" : "tint") : ""}
       ${t.proximo ? `<p class="rodape-secao" style="margin:10px 0 0"><b>Próximo evento.</b> ${esc(t.proximo)}</p>` : ""}
-      ${t.decisao ? `<div style="margin-top:12px">${resp ? `<span class="chip pos">Respondido: ${esc(resp)}</span>` : `<button class="btn-acao-sec" data-ir="decisoes" data-sub="investimentos:${esc(t.decisao)}">Decidir</button>`}</div>` : ""}
+      ${resp ? `<div style="margin-top:12px"><span class="chip pos">Respondido: ${esc(resp)}</span></div>` : ""}
     </div>
   </section>`;
 }
@@ -595,7 +595,7 @@ function listaAcoes(e, x, mv, P) {
 // =====================================================================
 // Renda fixa
 // =====================================================================
-function telaRF(el, e) {
+export function telaRF(el, e) {
   const x = exposicao(e), P = premissas(e), R = P.retornos;
   const rfTot = x.rf, rfItens = e.renda_fixa || [];
   if (!rfItens.length || !rfTot) { el.innerHTML = `<div class="estado-face"><b>Sem renda fixa nesta edição</b>O estado do report não trouxe títulos de renda fixa.</div>`; return; }
@@ -661,7 +661,7 @@ function telaRF(el, e) {
         ${e.prefixado.regua ? `<div class="regua">${e.prefixado.regua.split(";").map((r) => `<div>${esc(r.trim())}</div>`).join("")}</div>` : ""}
         ${e.prefixado.taxa_ref ? `<p class="rodape-secao" style="margin:8px 0 0">Taxa de referência: ${esc(e.prefixado.taxa_ref)}.${e.prefixado.vetados ? ` Vetado: ${esc(e.prefixado.vetados)}.` : ""}</p>` : ""}
       </div>
-      <div class="card" style="margin-top:12px">${acaoLinha({ titulo: "Registrar a compra do prefixado", texto: e.prefixado.recursos ? `Recursos: ${e.prefixado.recursos}.` : "", botao: "Decisões", ir: "decisoes", sub: "investimentos" })}</div>
+      ${e.prefixado.recursos ? `<p class="rodape-secao">Recursos: ${esc(e.prefixado.recursos)}. A compra aparece sozinha quando a B3 registrar o título.</p>` : ""}
     </section>` : ""}
 
     <section class="secao">
@@ -698,7 +698,7 @@ const limiteLinha = (t, v, p, max, d) => `<div class="cel"><div class="principal
 // =====================================================================
 // Global: dolarização e exposição internacional
 // =====================================================================
-function telaGlobal(el, e) {
+export function telaGlobal(el, e) {
   const x = exposicao(e), P = premissas(e), sl = e.sleeves?.internacional;
   const usdPct = (x.usd / x.tot) * 100;
   const est = x.acoes.filter((a) => a.mercado !== "Brasil");
@@ -808,7 +808,7 @@ const DEF = [
 const lerP = (P, c) => { const [g, k] = c.split("."); return k ? P[g][k] : P[g]; };
 const fmtP = (v, f) => (f === "R$" ? brl(v) : f === "bps" ? `${v} bps` : f === "pp" ? `${n1(v)} p.p.` : f === "%" || f === "%a" ? pctAbs(v, Number.isInteger(v) ? 0 : 1) : String(v));
 
-function telaPremissas(el, e) {
+export function telaPremissas(el, e) {
   const P = premissas(e), x = exposicao(e);
   const somaRV = P.alocacao.brasil + P.alocacao.eua + P.alocacao.china, somaRF = P.rf.ipca + P.rf.pre;
   const linha = (it) => {

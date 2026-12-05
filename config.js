@@ -1,7 +1,7 @@
 // Configuração do app. Nada aqui é segredo: o Client ID OAuth é público por natureza
 // e só funciona nas origens autorizadas no Google Cloud Console.
 window.FINANCAS_CONFIG = {
-  VERSAO: "0.6.0",
+  VERSAO: "0.7.0",
 
   // "ID do cliente" OAuth (tipo Aplicativo da Web). Ver README, passo 2.
   GOOGLE_CLIENT_ID: "151143475731-vs1hrbcnqv7pn73v9tqjc9ken8b7hgoe.apps.googleusercontent.com",
@@ -36,6 +36,12 @@ window.FINANCAS_CONFIG = {
       serie: null,
       registro: "registro_cartao.json",
     },
+  },
+
+  // Reports do Cowork (os mesmos do e-mail), lidos dentro do app por seções. AAAA-MM no grupo 1.
+  reports: {
+    cartao: { pastas: ["1TJgHicbSQXATfRX7-wA48qu34ZYKDR4s"], padrao: "^Report_Cartao_(\\d{4}-\\d{2})(?:_(?:r|rev|v)\\d+)?\\.html$" },
+    investimentos: { pastas: ["13JiHdLih5wUIOX-bASBz5wDvZNph0uEK"], padrao: "^investimentos_(\\d{4}-\\d{2})(?:_(?:r|rev)\\d+)?\\.html$" },
   },
 
   // Classificação dos ativos de renda variável (aba Global e Premissas). mercado = risco econômico;
@@ -76,7 +82,7 @@ window.FINANCAS_CONFIG = {
   // "mes" extrai AAAA-MM do nome; "esperado" diz qual mês já deveria estar na nuvem hoje.
   fontes: [
     {
-      id: "nubank", face: "cartao", nome: "Fatura do cartão", origem: "Nubank", obrigatoria: true,
+      id: "nubank", face: "cartao", nome: "Fatura do cartão", origem: "Nubank", obrigatoria: true, buscaNome: "Nubank_",
       pastas: ["1pUvnsp9BOLXXhgV_BiRF21GvDI8S7zCB"],
       padrao: "^Nubank_(\\d{4})-(\\d{2})-\\d{2}\\.csv$", nomeModelo: "Nubank_AAAA-MM-15.csv",
       disponivel: { dia: 15, ate: 18, regra: "mesmo mês" },   // fatura do mês M fecha dia 15 de M; o report sai dia 19
@@ -91,7 +97,7 @@ window.FINANCAS_CONFIG = {
       direta: "Open Finance via Meu Pluggy (gratuito, uso pessoal) pode trazer a fatura sem upload. Ver Conexões.",
     },
     {
-      id: "b3_mensal", face: "investimentos", nome: "Relatório consolidado mensal", origem: "B3", obrigatoria: true,
+      id: "b3_mensal", face: "investimentos", nome: "Relatório consolidado mensal", origem: "B3", obrigatoria: true, buscaNome: "relatorio-consolidado-mensal",
       pastas: ["1GrJ8t6mvtdTHZU1q4cDfbqyJMXRib4Uu", "13JiHdLih5wUIOX-bASBz5wDvZNph0uEK"],
       padrao: "^relatorio-consolidado-mensal-(\\d{4})-([a-zç]+)( ?\\(\\d+\\)|-\\d+)?\\.xlsx$", mesPorNome: true,
       nomeModelo: "relatorio-consolidado-mensal-AAAA-mes.xlsx (nome que a B3 já usa)",
@@ -107,7 +113,7 @@ window.FINANCAS_CONFIG = {
       direta: "A B3 não libera API para pessoa física; só para empresas contratantes. O upload mensal continua sendo o caminho.",
     },
     {
-      id: "b3_mov", face: "investimentos", nome: "Movimentação do mês", origem: "B3", obrigatoria: false,
+      id: "b3_mov", face: "investimentos", nome: "Movimentação do mês", origem: "B3", obrigatoria: false, buscaNome: "movimentacao-",
       pastas: ["1GrJ8t6mvtdTHZU1q4cDfbqyJMXRib4Uu"],
       // O nome traz a data do DOWNLOAD: baixado até o dia 15, o extrato é do mês anterior (ex.: 2026-12-05 = nov/26).
       padrao: "^movimentacao-(\\d{4})-(\\d{2})-(\\d{2}).*\\.xlsx$", mesAnteriorAte: 15, nomeModelo: "movimentacao-AAAA-MM-DD-….xlsx (nome da B3)",
@@ -152,10 +158,13 @@ window.FINANCAS_CONFIG = {
 
   // Modo demonstração (?demo=1): arquivos locais em dev-data/, nunca versionados.
   demo: {
+    taxonomia: "dev-data/taxonomia_cartao.json",
     investimentos: { edicao: "dev-data/nuvem/real/estado_2026-11_r3.json", serie: "dev-data/nuvem/real/serie_mensal_r3.csv" },
     cartao: { edicao: "dev-data/nuvem/saida/cartao_2026-11.json", serie: null },
     inventario: "dev-data/nuvem/inventario.json",
     pluggy: "dev-data/nuvem/_sync_pluggy.json",
     csvCartao: "dev-data/nuvem/cartao/",
+    b3: "dev-data/b3/",
+    reports: "dev-data/reports/",
   },
 };
