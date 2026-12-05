@@ -64,7 +64,7 @@ function proximaDecisao() {
 /** Título curto = a ação. O "o que fazer" diz o gesto concreto, não repete o título. */
 function acaoDe(it) {
   const o = it.ordem;
-  if (o === "VENDER" || o === "COMPRAR") return { titulo: `${o === "VENDER" ? "Vender" : "Comprar"} ${it.item}`, fazer: `Executar na corretora${it.referencia ? ` (posição ${esc(it.referencia)})` : ""} e registrar aqui.` };
+  if (o === "VENDER" || o === "COMPRAR") return { titulo: `${o === "VENDER" ? "Vender" : "Comprar"} ${it.item}`, fazer: `Executar na corretora${it.referencia ? ` (${o === "VENDER" ? "posição" : "valor"} ${esc(it.referencia).replace(/^alvo /, "")})` : ""} e registrar aqui.` };
   if (o === "CLASSIFICAR") return { titulo: `Classificar ${it.item}`, fazer: `Escolher a categoria certa${it.referencia ? ` para ${esc(it.referencia)}` : ""}.` };
   if (o === "DECIDIR") return { titulo: it.item, fazer: `Definir e registrar${it.referencia ? ` (referência ${esc(it.referencia)})` : ""}.` };
   return { titulo: it.item, fazer: `Responder${it.referencia ? ` (${esc(it.referencia)})` : ""}.` };
@@ -78,7 +78,8 @@ function painelAgora(c, i, ms) {
   const e = c.edicao;
   const objCartao = e ? `Fatura de ${mesCurto(proximoMes(e))} até ${brl(metaDe(e, proximoMes(e)))}. A última fechou em ${brl(e.fatura.atual)}.` : "Meta do cartão indisponível.";
   const cons = (i.edicao?.cards || []).find((x) => x.id === "consolidado");
-  const objInvest = cons ? `Consolidado acima do ${cons.benchmark_nome}: ${pct(cons.carteira_pct, 1)} vs ${pct(cons.benchmark_pct, 1)} em ${cons.janela}.` : objCartao;
+  const objInvest = cons && cons.carteira_pct != null && cons.benchmark_pct != null
+    ? `Consolidado ${cons.carteira_pct >= cons.benchmark_pct ? "acima" : "abaixo"} do ${cons.benchmark_nome}: ${pct(cons.carteira_pct, 1)} vs ${pct(cons.benchmark_pct, 1)} em ${cons.janela}.` : objCartao;
   const rep = (f) => ms.find((m) => m.face === f && m.report);
   if (!prox) {
     const m0 = ms[0];
@@ -92,7 +93,7 @@ function painelAgora(c, i, ms) {
     fazer: a.fazer,
     porque: esc(prox.it.racional || "O report pediu esta resposta para a próxima edição."),
     objetivo: esc(prox.f === "investimentos" ? objInvest : objCartao),
-    proximo: r ? `${esc(r.t)} em ${esc(r.quando)} ${prox.f === "investimentos" ? "confere a execução na B3" : "aplica a classificação"}.` : "O próximo report reconcilia a resposta.",
+    proximo: r ? `${esc(r.t)} ${esc(r.frase)} ${prox.f === "investimentos" ? "confere a execução na B3" : "aplica a classificação"}.` : "O próximo report reconcilia a resposta.",
   };
   return `<div class="tile-escuro">
     <div class="agora-cab">
@@ -291,10 +292,18 @@ function marcos(hoje) {
   const base = new Date(hoje.toDateString());
   const prox = (dia) => { const d = new Date(hoje.getFullYear(), hoje.getMonth(), dia); if (d < base) d.setMonth(d.getMonth() + 1); return d; };
   const fmt = (d) => { const dd = Math.round((d - base) / 864e5); return dd === 0 ? "hoje" : dd === 1 ? "amanhã" : d.toLocaleDateString("pt-BR", { day: "numeric", month: "short" }).replace(".", ""); };
-  const add = (dia, t, d, face, report = false) => { const dt = prox(dia); itens.push({ dt, t, d: typeof d === "function" ? d(dt) : d, quando: fmt(dt), face, report }); };
+  // Marco já cumprido (o relatório do mês já existe, a entrada já está na nuvem) passa para o mês seguinte.
+  const add = (dia, t, d, face, report = false, feito = null) => {
+    let dt = prox(dia);
+    if (feito && feito(dt)) { dt = new Date(dt); dt.setMonth(dt.getMonth() + 1); }
+    const q = fmt(dt);
+    itens.push({ dt, t, d: typeof d === "function" ? d(dt) : d, quando: q, frase: q === "hoje" || q === "amanhã" ? q : `em ${q}`, face, report });
+  };
+  const temEdicao = (face) => (dt) => (estado.faces[face].edicao?.edicao || "") >= edicaoEsperada(face, dt);
+  const naNuvem = (id) => (dt) => { const f = CFG.fontes.find((x) => x.id === id); const e = edicaoEsperada("investimentos", dt); return !!(f && estado.inventario && situacao(f).porMes[e]); };
   add(C.cartao.fechamento, "Fatura do cartão fecha", "Exportar o CSV da fatura fechada", "cartao");
-  add(C.cartao.report, "Report do cartão", (dt) => `Fatura de ${mesCurto(edicaoEsperada("cartao", dt))}`, "cartao", true);
-  add(C.investimentos.lembrete, "Lembrete de investimentos", "Baixar o relatório consolidado da B3", "investimentos");
-  add(C.investimentos.report, "Report de investimentos", (dt) => `Fechamento de ${mesCurto(edicaoEsperada("investimentos", dt))}`, "investimentos", true);
+  add(C.cartao.report, "Report do cartão", (dt) => `Fatura de ${mesCurto(edicaoEsperada("cartao", dt))}`, "cartao", true, temEdicao("cartao"));
+  add(C.investimentos.lembrete, "Lembrete de investimentos", "Baixar o relatório consolidado da B3", "investimentos", false, naNuvem("b3_mensal"));
+  add(C.investimentos.report, "Report de investimentos", (dt) => `Fechamento de ${mesCurto(edicaoEsperada("investimentos", dt))}`, "investimentos", true, temEdicao("investimentos"));
   return itens.sort((a, b) => a.dt - b.dt);
 }

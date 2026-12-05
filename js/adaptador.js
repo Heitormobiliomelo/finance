@@ -8,22 +8,35 @@ const brlTxt = (v) => (typeof v === "number" ? (v < 0 ? "−" : "") + "R$ " + Ma
 const num = (v, casas = 2) => Math.abs(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: casas });
 const pctTxt = (v) => (typeof v === "number" ? (v > 0 ? "+" : v < 0 ? "−" : "") + num(v) + "%" : "n/d");
 const MAPA_ORDEM = { ABRIR: "COMPRAR", CONFIRMAR: "RESPONDER" };
-const chaveCom = (o, prefixo) => { const k = Object.keys(o || {}).find((x) => x.startsWith(prefixo) && typeof o[x] === "number"); return k ? o[k] : undefined; };
+// Item sem texto (o Cowork às vezes grava só o id, ex.: "tecx11-vender"): título legível a partir do id.
+const SIGLAS = new Set(["cra", "cri", "cdb", "lca", "lci", "jsl", "pl", "b3", "xlsx", "mcmv", "ldo", "ir", "rf", "rv", "etf", "bdr", "fgc", "cdi", "ipca"]);
+function itemDeId(id) {
+  const ws = String(id || "").split("-").filter(Boolean).map((w) => (/^[a-z]{4}\d{1,2}$/.test(w) || SIGLAS.has(w) ? w.toUpperCase() : w));
+  // O verbo no fim do id ("tecx11-vender") já está na ordem: tira para não repetir ("Vender TECX11").
+  if (ws.length > 1 && /^(vender|comprar|abrir|monitorar|manter|decidir|responder|informar)$/.test(ws[ws.length - 1])) ws.pop();
+  const t = ws.join(" ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+const chaveCom =(o, prefixo) => { const k = Object.keys(o || {}).find((x) => x.startsWith(prefixo) && typeof o[x] === "number"); return k ? o[k] : undefined; };
 // FGC e IR pelo tipo do título (nome começa pelo instrumento). Debênture: isenção depende de ser incentivada → null.
 const fgcDe = (a) => (/^(CDB|LCA|LCI|LC|RDB|LCD)\b/i.test(a) ? true : /^(CRI|CRA|DEB|Deb[eê]nture)\b/i.test(a) ? false : null);
 const regimeDe = (a) => (/^(LCA|LCI|CRI|CRA)\b/i.test(a) ? "isento" : /^(CDB|RDB|LC)\b/i.test(a) ? "tributado" : null);
 
 export function adaptarEstado(s) {
   const p = s.patrimonio || {};
-  const pan = (s.panorama || []).map((l) => ({ janela: l.janela, acoes: l.acoes, rf: l.rf_comp ?? l.rf_bruta ?? null, consolidado: l.consolidado, ibov: l.ibov, cdi: l.cdi }));
+  // Panorama em lista ([{janela, acoes, rf_comp...}]) ou em objeto por janela ({"1m": {acoes, rfb, rfc, cons...}}).
+  const panLista = Array.isArray(s.panorama) ? s.panorama
+    : Object.entries(s.panorama || {}).map(([janela, v]) => ({ janela, ...v, rf_comp: v.rf_comp ?? v.rfc, rf_bruta: v.rf_bruta ?? v.rfb, consolidado: v.consolidado ?? v.cons }));
+  const pan = panLista.map((l) => ({ janela: l.janela, acoes: l.acoes, rf: l.rf_comp ?? l.rf_bruta ?? null, consolidado: l.consolidado, ibov: l.ibov, cdi: l.cdi }));
   const p12 = pan.find((l) => l.janela === "12m") || {};
   const card = (id, rotulo, cart, bench, nome, nota) => ({ id, rotulo, benchmark_nome: nome, janela: "12m", carteira_pct: cart ?? null, benchmark_pct: bench ?? null, leitura_brl: null, nota });
-  const sl = s.sleeves_out2026 || {};
+  const sl = s[Object.keys(s).find((k) => k.startsWith("sleeves_")) || ""] || {};   // sleeves_out2026, sleeves_nov2026...
+  const atual = p.atual ?? chaveCom(p, "b3_") ?? chaveCom(p, "estimado_") ?? null;
 
   // Recomendação por papel: vem do registro (VENDER/MONITORAR...) do próprio estado.
   const recPorPapel = {};
   (s.registro || []).forEach((r) => {
-    const papeis = String(r.item || "").match(/\b[A-Z]{4}\d{1,2}\b/g) || [];
+    const papeis = String(r.item || itemDeId(r.id)).match(/\b[A-Z]{4}\d{1,2}\b/g) || [];
     papeis.forEach((pp) => { if (["VENDER", "COMPRAR", "MONITORAR"].includes(r.ordem)) recPorPapel[pp] = r.ordem; });
   });
 
@@ -35,9 +48,9 @@ export function adaptarEstado(s) {
     titulo: s.titulo, subtitulo: null,
     links: { html: s.links?.html_drive || s.links?.artifact || null, docs: s.links?.docs || null },
     // O Cowork às vezes troca os nomes (ex.: nov/26 sem o xlsx: "estimado_30nov", "anterior_31out"): aceita as variantes.
-    patrimonio: { atual: p.atual ?? chaveCom(p, "estimado_") ?? null, anterior: p.anterior ?? chaveCom(p, "anterior_") ?? null,
-      rendimento_brl: p.rendimento_twr_brl ?? (p.rendimento_rv_brl != null ? p.rendimento_rv_brl + (p.rendimento_rf_brl_est || 0) : null),
-      fluxo_brl: p.fluxo_brl ?? p.fluxo_identificado_brl ?? null, twr_mes_pct: p.twr_mes_pct ?? p.twr_consolidado_pct_est ?? null },
+    patrimonio: { atual, anterior: p.anterior ?? chaveCom(p, "anterior_") ?? null,
+      rendimento_brl: p.rendimento_twr_brl ?? p.rendimento ?? (p.rendimento_rv_brl != null ? p.rendimento_rv_brl + (p.rendimento_rf_brl_est || 0) : null),
+      fluxo_brl: p.fluxo_brl ?? p.fluxo_identificado_brl ?? null, twr_mes_pct: p.twr_mes_pct ?? p.twr_consolidado_pct ?? p.twr_consolidado_pct_est ?? null },
     correcoes: (s.correcoes_aplicadas || []).map((c) => ({ titulo: c.item, texto: `Informado ${brlTxt(c.informado)}; correto ${brlTxt(c.correto)}. ${c.causa || ""}`.trim() })),
     cards: [
       card("rv", "Ações", p12.acoes, p12.ibov, "Ibovespa", sl.internacional ? `No mês, internacional ${pctTxt(sl.internacional.retorno)} contra S&P 500 em reais ${pctTxt(sl.internacional.sp500_brl)}; Brasil ${pctTxt(sl.brasil?.retorno)}.` : ""),
@@ -47,7 +60,8 @@ export function adaptarEstado(s) {
     panorama: pan,
     efetividade: null,
     acoes: (s.acoes || []).map((a) => ({
-      papel: a.papel, valor: a.valor ?? null, pct_patr: a.pct_patr ?? null, qtd: a.qtd ?? null, nova: a.nova || null, custo: a.custo ?? null,
+      papel: a.papel, valor: a.valor ?? null, pct_patr: a.pct_patr ?? (atual && a.valor != null ? (a.valor / atual) * 100 : null), qtd: a.qtd ?? null,
+      nova: a.nova || (a.data ? a.data.slice(8, 10) + "/" + a.data.slice(5, 7) : null), custo: a.custo ?? a.compra ?? null,
       r1m_pct: a.r1m ?? a.r_desde_compra ?? null, contr12m_pp: null, bc: null, div: null,
       acao: recPorPapel[a.papel] || "MANTER",
       posicao: [a.qtd != null ? `${a.qtd} ${a.qtd === 1 ? "unidade" : "unidades"}` : "", a.nova ? `compra nova em ${a.nova} a ${brlTxt(a.custo)}` : "", a.contr_out != null ? `contribuição no mês ${pctTxt(a.contr_out).replace("%", " p.p.")}` : ""].filter(Boolean).join(" · "),
@@ -55,7 +69,7 @@ export function adaptarEstado(s) {
     acoes_nota: s.consenso?.fonte ? `Consenso: ${s.consenso.fonte}${s.consenso.advfn ? `; ADVFN ${s.consenso.advfn}` : ""}.` : null,
     decisoes: [],
     renda_fixa: (s.renda_fixa || []).map((r) => ({
-      ativo: r.ativo, regime: regimeDe(r.ativo), indexador: r.indexador, valor: r.valor, pct_patr: p.atual ? (r.valor / p.atual) * 100 : null,
+      ativo: r.ativo, regime: regimeDe(r.ativo), indexador: r.indexador, valor: r.valor, pct_patr: atual ? (r.valor / atual) * 100 : null,
       desde: null, retorno_pct: null, equiv_bruto_pct: null, pct_cdi: null, fgc: fgcDe(r.ativo), liquidez: null, base: ({ MTM: "a mercado", CURVA: "na curva" })[r.base] || null,
     })),
     renda_fixa_nota: s.metodo_cri_mrv?.regra ? `CRI MRV: ${s.metodo_cri_mrv.regra}.` : null,
@@ -77,12 +91,12 @@ export function adaptarEstado(s) {
     proxima_edicao: s.proxima_edicao || null,
     registro: (s.registro || []).filter((r) => r.ordem !== "REGISTRADA").map((r) => ({
       id: r.id, ordem: MAPA_ORDEM[r.ordem] || r.ordem,
-      item: String(r.item || "").replace(/^([A-Z]{4}\d{1,2}) (\d+)$/, (_, t, q) => `${t} (${q} ${+q === 1 ? "unidade" : "unidades"})`),
+      item: String(r.item || itemDeId(r.id)).replace(/^([A-Z]{4}\d{1,2}) (\d+)$/, (_, t, q) => `${t} (${q} ${+q === 1 ? "unidade" : "unidades"})`),
       // alvo_brl, quando existe, é a referência certa (houve edição em que a "referencia" do prefixado repetia a de outro item).
       referencia: r.alvo_brl != null ? `alvo ${brlTxt(r.alvo_brl)}` : r.referencia != null ? brlTxt(r.referencia) : "",
       racional: r.criterio || r.nota || r.fonte_recursos || (r.regua_taxa ? `Régua: ${r.regua_taxa}` : "")
         || (s.plano_aprovado_0410 || []).find((x) => (String(r.item).match(/[A-Z]{4}\d{1,2}/) || [null])[0] && x.includes(String(r.item).match(/[A-Z]{4}\d{1,2}/)[0])) && `Plano aprovado: ${(s.plano_aprovado_0410 || []).find((x) => x.includes(String(r.item).match(/[A-Z]{4}\d{1,2}/)[0]))}.` || "",
-      tipo: r.opcoes?.length ? "opcoes" : "texto", opcoes: r.opcoes?.map((o) => ({ nao: "não" })[o] || o), rotulo_campo: "Resposta",
+      tipo: r.opcoes?.length ? "opcoes" : "texto", opcoes: r.opcoes?.map((o) => String(o).replace(/\bnao\b/g, "não")), rotulo_campo: "Resposta",
     })),
     registro_nota: "Respostas voltam para registro_app.json; o próximo report confere contra a aba Negociações da B3.",
     // v0.6: o que as abas Ações, Renda fixa, Global e Premissas usam. Tudo opcional: ausente = seção some.
@@ -97,7 +111,8 @@ export function adaptarEstado(s) {
     } : null,
     negociacoes: (() => { const k = Object.keys(s).find((x) => x.startsWith("negociacoes_")); return k ? s[k] : []; })(),
     gatilhos: (s.registro || []).filter((r) => r.ordem === "MONITORAR" || (r.ordem === "DECIDIR" && r.criterio)).map((r) => ({
-      id: r.id, papeis: String(r.item || "").match(/\b[A-Z]{4}\d{1,2}\b/g) || [], texto: r.criterio || r.nota || r.item, status: r.status || "" })),
+      id: r.id, papeis: String(r.item || itemDeId(r.id)).match(/\b[A-Z]{4}\d{1,2}\b/g) || [], rotulo: r.item || itemDeId(r.id),
+      texto: r.criterio || r.nota || r.item || itemDeId(r.id), status: r.status || "" })),
     prefixado: (() => { const r = (s.registro || []).find((x) => /prefixado/i.test(String(x.item)) && (x.regua_taxa || x.alvo_brl)); return r ? { titulo: r.item, alvo_brl: r.alvo_brl ?? null, regua: r.regua_taxa || "", taxa_ref: r.taxa_ref || "", vetados: r.titulos_vetados || "", recursos: r.fonte_recursos || "" } : null; })(),
     prejuizo_rv: s.prejuizo_compensavel_rv_brl || null,
     aluguel: s.aluguel || null,

@@ -7,7 +7,7 @@ import { $, $$, esc, mesCurto, dataCurta, estado, responder, pendencias, FACES }
 import { chips, ligar, anel, timeline } from "./ui.js";
 
 const NOME = { cartao: "Cartão", investimentos: "Investimentos" };
-const CHIP = { VENDER: "neg", COMPRAR: "pos", CLASSIFICAR: "warn", DECIDIR: "tint", MONITORAR: "warn", INFORMAR: "", RESPONDER: "", MANTER: "" };
+const CHIP = { VENDER: "neg", COMPRAR: "pos", CLASSIFICAR: "warn", DECIDIR: "tint", MONITORAR: "warn", SUBIR: "warn", INFORMAR: "", RESPONDER: "", MANTER: "" };
 const MAX_BOTOES = 5;   // acima disso, menu nativo (Android abre o seletor do sistema)
 let filtro = "pendentes";
 

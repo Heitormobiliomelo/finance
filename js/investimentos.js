@@ -425,7 +425,7 @@ function telaAcoes(el, e) {
 
       ${mv.monitorar.length ? `<div class="rotulo-grupo">Com gatilho definido</div>
         <div class="lista">${mv.monitorar.map((g) => `<details class="cel"><summary>
-          <div class="principal"><div class="t">${g.papeis.map(esc).join(", ")} <span class="chip warn">monitorar</span></div><div class="d">${esc(statusTxt(g.status))}</div></div>${ICONE.chev}</summary>
+          <div class="principal"><div class="t">${esc(g.papeis.length ? g.papeis.join(", ") : g.rotulo || "")} <span class="chip warn">monitorar</span></div><div class="d">${esc(statusTxt(g.status))}</div></div>${ICONE.chev}</summary>
           <div class="mais">${esc(g.texto)}</div></details>`).join("")}</div>` : ""}
 
       ${mv.semVotoLista.length && E.modo_troca === "saiu" ? `<details class="recolhe"><summary><span>Sem voto das casas (${mv.semVotoLista.length})</span>${ICONE.chev}</summary>
@@ -488,7 +488,8 @@ function telaAcoes(el, e) {
     });
   }
 }
-const statusTxt = (s) => /^AGUARDANDO_/.test(s || "") ? "aguardando você" : s === "EM_TESTE" ? "em teste" : String(s || "").replace(/_/g, " ").toLowerCase().replace(/\bnao\b/g, "não").replace(/^(\d)t(\d\d)/, "$1T$2");
+// AGUARDANDO_<pessoa> = espera a sua resposta; AGUARDANDO_4T26 = espera um evento (tem dígito).
+const statusTxt = (s) => /^AGUARDANDO_/.test(s || "") ? (/\d/.test(s) ? `aguardando ${s.replace(/^AGUARDANDO_/, "").replace(/_/g, " ")}` : "aguardando você") : s === "EM_TESTE" ? "em teste" : String(s || "").replace(/_/g, " ").toLowerCase().replace(/\bnao\b/g, "não").replace(/^(\d)t(\d\d)/, "$1T$2");
 const naCart = (x, papel) => x.acoes.some((a) => a.papel === papel);
 
 function conclusaoTR(tr, sl) {

@@ -109,7 +109,8 @@ window.FINANCAS_CONFIG = {
     {
       id: "b3_mov", face: "investimentos", nome: "Movimentação do mês", origem: "B3", obrigatoria: false,
       pastas: ["1GrJ8t6mvtdTHZU1q4cDfbqyJMXRib4Uu"],
-      padrao: "^movimentacao-(\\d{4})-(\\d{2})-\\d{2}.*\\.xlsx$", nomeModelo: "movimentacao-AAAA-MM-DD-….xlsx (nome da B3)",
+      // O nome traz a data do DOWNLOAD: baixado até o dia 15, o extrato é do mês anterior (ex.: 2026-12-05 = nov/26).
+      padrao: "^movimentacao-(\\d{4})-(\\d{2})-(\\d{2}).*\\.xlsx$", mesAnteriorAte: 15, nomeModelo: "movimentacao-AAAA-MM-DD-….xlsx (nome da B3)",
       disponivel: { dia: 1, ate: 4, regra: "mês seguinte" },
       tipos: [".xlsx"],
       passos: [
@@ -151,7 +152,7 @@ window.FINANCAS_CONFIG = {
 
   // Modo demonstração (?demo=1): arquivos locais em dev-data/, nunca versionados.
   demo: {
-    investimentos: { edicao: "dev-data/nuvem/estado_2026-10.json", serie: "dev-data/nuvem/serie_mensal.csv" },
+    investimentos: { edicao: "dev-data/nuvem/real/estado_2026-11_r3.json", serie: "dev-data/nuvem/real/serie_mensal_r3.csv" },
     cartao: { edicao: "dev-data/nuvem/saida/cartao_2026-11.json", serie: null },
     inventario: "dev-data/nuvem/inventario.json",
     pluggy: "dev-data/nuvem/_sync_pluggy.json",

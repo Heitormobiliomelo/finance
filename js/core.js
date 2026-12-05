@@ -155,6 +155,12 @@ export function escolherEdicao(arquivos, padrao) {
   return arquivos.map((f) => ({ f, m: f.name.match(re) })).filter((x) => x.m)
     .sort((a, b) => b.m[2].localeCompare(a.m[2]) || rev(b.m) - rev(a.m) || String(b.f.modifiedTime).localeCompare(String(a.f.modifiedTime)))[0]?.f || null;
 }
+/** Entre as edições do mesmo mês já lidas ([{f, json}]): maior "revisao" interna; empate, a preferida pelo nome; depois a modificada por último. */
+export function escolherPorRevisao(lidos, prefId) {
+  const ordemNome = (f) => (f.id === prefId ? 0 : 1);
+  return lidos.filter(Boolean).sort((a, b) => (+b.json.revisao || 0) - (+a.json.revisao || 0) || ordemNome(a.f) - ordemNome(b.f)
+    || String(b.f.modifiedTime).localeCompare(String(a.f.modifiedTime)))[0] || null;
+}
 const prepararEdicao = (json) => (json.schema === 2 ? adaptarEstado(json) : json);
 
 /** Carrega a edição mais recente de uma face e a série, se houver. */
@@ -162,11 +168,18 @@ async function carregarFaceDrive(face) {
   const fc = CFG.faces[face];
   if (!configurada(fc)) throw new Error("Pasta do Drive não configurada para esta face (config.js).");
   const arquivos = await listar(naPasta(fc.pasta), "modifiedTime desc");
-  const ed = escolherEdicao(arquivos, fc.padrao);
-  if (!ed) throw new Error("Nenhuma edição (JSON) na pasta de relatórios.");
+  const pref = escolherEdicao(arquivos, fc.padrao);
+  if (!pref) throw new Error("Nenhuma edição (JSON) na pasta de relatórios.");
+  // O nome sozinho não basta: o Cowork já usou "_rN" tanto para arquivada (out/26) quanto para a mais nova (nov/26).
+  // Entre os arquivos do mês mais recente, vale o maior campo "revisao" de dentro do JSON; empate, a regra do nome.
+  const re = new RegExp(fc.padrao), mes = pref.name.match(re)[2];
+  const candidatos = arquivos.filter((f) => f.name.match(re)?.[2] === mes);
+  const lidos = await Promise.all(candidatos.map(async (f) => { try { return { f, json: JSON.parse(await baixar(f.id)) }; } catch { return null; } }));
+  const ed = escolherPorRevisao(lidos, pref.id);
+  if (!ed) throw new Error("Não consegui ler a edição mais recente.");
   const serieArq = fc.serie ? arquivos.find((f) => f.name === fc.serie) : null;   // já em modifiedTime desc
-  const [txt, txtSerie] = await Promise.all([baixar(ed.id), serieArq ? baixar(serieArq.id) : null]);
-  return { edicao: prepararEdicao(JSON.parse(txt)), serie: txtSerie ? parseCsv(txtSerie) : null, arquivo: ed.name };
+  const txtSerie = serieArq ? await baixar(serieArq.id) : null;
+  return { edicao: prepararEdicao(ed.json), serie: txtSerie ? parseCsv(txtSerie) : null, arquivo: ed.f.name };
 }
 async function carregarFaceDemo(face) {
   const d = CFG.demo[face];
@@ -279,7 +292,8 @@ const MESES_NOME = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "
 export function mesDoArquivo(fonte, nome) {
   const m = nome.match(new RegExp(fonte.padrao, "i")); if (!m) return null;
   if (fonte.mesPorNome) { const i = MESES_NOME.indexOf(m[2].toLowerCase().replace("ç", "c")); return i < 0 ? null : `${m[1]}-${String(i + 1).padStart(2, "0")}`; }
-  return `${m[1]}-${m[2]}`;
+  const ym = `${m[1]}-${m[2]}`;
+  return fonte.mesAnteriorAte && m[3] && +m[3] <= fonte.mesAnteriorAte ? somaMeses(ym, -1) : ym;
 }
 /** Reconhece a fonte pelo nome; para CSV do Nubank sem o nome padrão, pelo conteúdo. */
 export async function identificarArquivo(file) {
