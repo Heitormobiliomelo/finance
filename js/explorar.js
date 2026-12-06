@@ -3,14 +3,16 @@
 // Nada aqui pede ação: é leitura. Os filtros ficam guardados no aparelho.
 import { $, $$, esc, brl, brlC, brlD, brlK, pct, pp, cls, mesCurto, mesLongo, estado, ler, gravar, abrirSheet, hojeAm, temToken, SESSAO_VENCIDA } from "./core.js";
 import { barras, linhas, kEixo } from "./charts.js";
+import { submerso, concentracao } from "./viz.js";
 import { chips, segCard, ligar, ranking, metricas } from "./ui.js";
 import { telaParcelas, telaSimular, metaDe } from "./cartao.js";
+import { telaPadroes } from "./padroes.js";
 import { telaVisao, telaAcoes, telaRF, telaGlobal, classe } from "./investimentos.js";
 import { historicoB3 } from "./b3.js";
 import { NATUREZA_DE } from "./taxonomia.js";
 
 const SUBS = {
-  c: [["gastos", "Gastos"], ["parcelas", "Parcelas"], ["simular", "Simular"]],
+  c: [["gastos", "Gastos"], ["padroes", "Padrões"], ["parcelas", "Parcelas"], ["simular", "Simular"]],
   i: [["historico", "Histórico"], ["ativos", "Ativos"], ["movimentos", "Movimentos"], ["visao", "Carteira hoje"], ["acoes", "Ações"], ["rf", "Renda fixa"], ["global", "Global"]],
 };
 const PERIODOS = [["3m", "3 meses"], ["6m", "6 meses"], ["12m", "12 meses"], ["ano", "Este ano"], ["24m", "24 meses"], ["tudo", "Tudo"], ["per", "De… até…"]];
@@ -40,7 +42,7 @@ export function renderExplorar(el, sub, irSub) {
     const e = estado.faces.cartao.edicao;
     if (s === "gastos") return telaGastos(corpo, re);
     if (!e) return semEdicao(corpo, "do cartão");
-    return ({ parcelas: telaParcelas, simular: telaSimular })[s](corpo, e);
+    return ({ padroes: telaPadroes, parcelas: telaParcelas, simular: telaSimular })[s](corpo, e);
   }
   const e = estado.faces.investimentos.edicao;
   if (s === "historico" || s === "ativos" || s === "movimentos") return comB3(corpo, () => ({ historico: telaHistorico, ativos: telaAtivos, movimentos: telaMovimentos })[s](corpo, re));
@@ -239,8 +241,12 @@ function telaHistorico(el, re) {
       ${chaves.length > 1 ? `<div class="legenda">${cl === "tudo" ? `<span><i style="background:${COR.rf}"></i>Renda fixa</span>` : ""}<span><i style="background:${COR.brasil}"></i>Ações Brasil</span><span><i style="background:${COR.exterior}"></i>Exterior</span></div>` : ""}
     </div>
     ${twr && serie.length > 1 ? `<section class="secao"><div class="secao-cab"><h2>Retorno acumulado</h2><span class="acessorio">${esc(rotPeriodo(serie[0].mes, serie[serie.length - 1].mes))}</span></div>
-      <div class="card"><div class="grafico" id="g-ret"></div>
-        <div class="legenda"><span><i style="background:var(--face-invest)"></i>Carteira</span><span><i class="tracejado" style="border-color:var(--label-2)"></i>${esc(col[2])}</span>${col[1] !== "ibov" ? `<span><i class="tracejado" style="border-color:var(--serie-2)"></i>Ibovespa</span>` : ""}</div></div></section>` : ""}
+      <div class="card"><div class="grafico" id="g-ret"></div><div class="leitura" id="l-ret"></div></div>
+      <p class="rodape-secao num">${(() => { const d = twr.at(-1) - bench.at(-1), lid = twr.map((v, i) => v >= bench[i]).slice(1).filter(Boolean).length;
+        return `Carteira <b class="${cls(d)}">${pp(d)}</b> contra ${esc(col[2])} no período; à frente em ${lid} de ${twr.length - 1} meses. Verde é a distância quando a carteira lidera; vermelho, quando fica atrás.`; })()}</p></section>
+    <section class="secao"><div class="secao-cab"><h2>Quedas e recuperação</h2><span class="acessorio">distância do pico</span></div>
+      <div class="card"><div class="vz-sub" id="g-sub"></div></div>
+      <p class="rodape-secao num" id="t-sub"></p></section>` : ""}
     <p class="rodape-secao">Valores de fim de mês do relatório consolidado da B3 (${meses.length} meses lidos, ${esc(mesCurto(meses[0]))} a ${esc(mesCurto(meses[meses.length - 1]))}). Retorno é a série time-weighted do report, imune a aporte e resgate.</p>`;
 
   ligarPeriodo(el, f, re);
@@ -258,8 +264,20 @@ function telaHistorico(el, re) {
   if (twr && serie.length > 1) {
     const rot = [mesCurto(somaMes(serie[0].mes, -1)), ...serie.map((r) => mesCurto(r.mes))];
     const ss = [{ nome: "Carteira", cor: "var(--face-invest)", pts: twr }, { nome: col[2], cor: "var(--label-2)", pts: bench, bench: true }];
-    if (col[1] !== "ibov") ss.push({ nome: "Ibovespa", cor: "var(--serie-2)", pts: ibov, bench: true });
-    linhas($("#g-ret", el), rot, ss, { altura: 200 });
+    if (col[1] !== "ibov") ss.push({ nome: "Ibovespa", cor: "var(--label-3)", pts: ibov, bench: true, fina: true });
+    const fp = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1).replace(".", ",") + "%";
+    const lr = $("#l-ret", el);
+    linhas($("#g-ret", el), rot, ss, { altura: 210, faixa: { de: 0, ate: 1 }, rotulosFim: true, fmtFim: fp, aria: `Retorno acumulado da carteira contra ${col[2]}`,
+      aoSelecionar: (i) => { lr.innerHTML = `<div class="quando">${esc(rot[i])}</div><div class="linhas num">${ss.map((x) => `<span>${esc(x.nome)} <b>${fp(x.pts[i])}</b></span>`).join("")}<span class="${cls(twr[i] - bench[i])}">${pp(twr[i] - bench[i])} vs ${esc(col[2])}</span></div>`; } });
+    // Quedas: índice base 100 da carteira; a maior queda é comparada com a do Ibovespa no mesmo período.
+    const sc = submerso(rot, twr.map((v) => 100 + v), { ref: ibov.map((v) => 100 + v), rotRef: "Ibovespa", rotulo: "Carteira" });
+    const ng = (v) => v.toFixed(1).replace(".", ",");
+    if (sc) {
+      $("#g-sub", el).innerHTML = sc.svg;
+      $("#t-sub", el).innerHTML = sc.pior
+        ? `Maior queda da carteira: <b class="neg">−${ng(Math.abs(sc.pior.queda))}%</b> de ${esc(sc.pior.de)} a ${esc(sc.pior.mes)}; ${esc(sc.pior.recuperacao)}.${sc.piorRef != null && sc.piorRef < -0.5 ? ` No mesmo período o Ibovespa (tracejado) caiu até ${ng(Math.abs(sc.piorRef))}%.` : ""} ${sc.atual < -0.05 ? `Hoje a carteira está ${ng(Math.abs(sc.atual))}% abaixo do pico.` : "Hoje a carteira está no pico."}`
+        : `Nenhuma queda no período: a carteira só renovou máximas.${sc.piorRef != null && sc.piorRef < -0.5 ? ` O Ibovespa (tracejado) caiu até ${ng(Math.abs(sc.piorRef))}%.` : ""}`;
+    }
   }
 }
 const somaMes = (am, n) => { const [a, m] = am.split("-").map(Number); const t = a * 12 + m - 1 + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };

@@ -1,0 +1,184 @@
+/* =====================================================================
+   Visualizações com mensagem (js/viz.js) · docs/DATAVIZ_BENCHMARK.md
+   Cinza para contexto, cor só no ponto; rótulo escrito; forma além da cor.
+   ===================================================================== */
+.vz-nota { font: var(--t-caption1); color: var(--label-2); margin: 8px 0 0; }
+
+/* Legenda com forma (nunca só cor) */
+.vz-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font: var(--t-caption1); color: var(--label-2); margin: 0 0 10px; }
+.vz-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.vz-mk { display: inline-block; width: 12px; height: 10px; border-radius: 2px; background: var(--c); }
+.vz-mk.linha { height: 2px; border-radius: 1px; }
+.vz-mk.tracejado { height: 0; border-top: 2px dashed var(--c); background: none; }
+.vz-mk.hachura { background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px var(--c); }
+.vz-mk.ponto { width: 9px; height: 9px; border-radius: 50%; }
+
+/* Bullet: meta e gap */
+.vz-bullet { margin-top: 10px; }
+.vz-bl-trilho { position: relative; height: 10px; border-radius: 5px; background: var(--fill-3); }
+.vz-bullet.compacto .vz-bl-trilho { height: 6px; }
+.vz-bl-base { position: absolute; inset: 0 auto 0 0; border-radius: 5px 0 0 5px; background: var(--serie-neutra); }
+.vz-bl-gap { position: absolute; top: 0; bottom: 0; border-radius: 0 5px 5px 0; }
+.vz-bl-gap.ruim { background: var(--ruim); }
+.vz-bl-gap.bom { background: var(--bom); }
+.vz-bl-falta { position: absolute; top: 0; bottom: 0; border-radius: 0 5px 5px 0; }
+.vz-bl-falta.ruim { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ruim) 55%, transparent) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ruim) 50%, transparent); }
+.vz-bl-falta.bom { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--bom) 55%, transparent) 0 2px, transparent 2px 5px); }
+.vz-bl-meta { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--label); }
+.vz-bl-rot { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font: var(--t-caption1); color: var(--label-2); }
+.vz-bl-rot .pos, .vz-bl-rot .neg { font-weight: 600; }
+
+/* Halteres: referência (anel) → atual (ponto) */
+.vz-halt { display: grid; gap: 12px; }
+.vz-ponto { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--label); box-shadow: 0 0 0 2px var(--bg-2); }
+.vz-ponto.anel { background: var(--bg-2); box-shadow: inset 0 0 0 2px var(--label-3); }
+.vz-ponto.bom { background: var(--bom); } .vz-ponto.ruim { background: var(--ruim); } .vz-ponto.neutro { background: var(--label-2); }
+.vz-leg .vz-ponto { box-shadow: inset 0 0 0 2px var(--label-3); }
+.vz-leg .vz-ponto:not(.anel) { background: var(--label-2); box-shadow: none; }
+.vz-halt-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.vz-halt-rot { font: var(--t-subhead); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vz-halt-rot small, .vz-div-rot small, .vz-conc-rot small { display: block; font: var(--t-caption1); color: var(--label-2); overflow: hidden; text-overflow: ellipsis; }
+.vz-halt-v { white-space: nowrap; font: var(--t-subhead); font-variant-numeric: tabular-nums; }
+.vz-halt-v b { font-weight: 600; }
+.vz-halt-v em { font-style: normal; font: var(--t-caption1); font-weight: 600; margin-left: 6px; }
+.vz-halt-trilho { position: relative; height: 14px; margin: 4px 5px 0; }
+.vz-halt-trilho::before { content: ""; position: absolute; left: 0; right: 0; top: 6.5px; height: 1px; background: var(--fill); }
+.vz-halt-trilho s { position: absolute; top: 5px; height: 4px; border-radius: 2px; background: var(--fill); }
+.vz-halt-trilho s.bom { background: color-mix(in srgb, var(--bom) 35%, transparent); }
+.vz-halt-trilho s.ruim { background: color-mix(in srgb, var(--ruim) 35%, transparent); }
+.vz-halt-trilho .vz-ponto { position: absolute; top: 2px; margin-left: -5px; }
+
+/* Divergente em torno da referência */
+.vz-div { --vz-rot: 38%; position: relative; display: grid; gap: 8px; padding-top: 4px; }
+.vz-div-zero { position: absolute; top: -16px; transform: translateX(-50%); font: var(--t-caption2); color: var(--label-2); white-space: nowrap; }
+.vz-div-l { display: grid; grid-template-columns: var(--vz-rot) 1fr; align-items: center; gap: 8px; min-height: 26px; }
+.vz-div-rot { font: var(--t-subhead); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vz-div-trilho { position: relative; height: 22px; margin: 0 52px; }
+.vz-div-trilho b { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--label-3); }
+.vz-div-trilho i { position: absolute; top: 4px; height: 14px; border-radius: 3px; }
+.vz-div-trilho i.bom { background: var(--bom); } .vz-div-trilho i.ruim { background: var(--ruim); }
+.vz-div-trilho em { position: absolute; top: 3px; font: var(--t-caption1); font-weight: 600; font-style: normal; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Cascata */
+.vz-casc { display: grid; gap: 10px; }
+.vz-casc-cab { display: flex; justify-content: space-between; gap: 10px; font: var(--t-subhead); }
+.vz-casc-cab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--label); }
+.vz-casc-cab b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vz-casc-l.e-total .vz-casc-cab span { font-weight: 600; }
+.vz-casc-trilho { position: relative; height: 12px; margin-top: 4px; }
+.vz-casc-trilho i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.vz-casc-trilho i.total { background: var(--serie-1); }
+.vz-casc-trilho i.ruim { background: var(--ruim); } .vz-casc-trilho i.bom { background: var(--bom); }
+.vz-casc-trilho i.zero { background: var(--label-3); }
+.vz-casc-trilho s { position: absolute; top: 12px; height: 10px; border-left: 1px dashed var(--label-3); }
+
+/* Concentração: colchete sobre os maiores */
+.vz-conc { display: grid; gap: 8px; }
+.vz-conc-grupo { position: relative; display: grid; gap: 8px; padding: 26px 0 8px 12px; margin-left: -2px; border-left: 2px solid var(--alerta); border-radius: 0; }
+.vz-conc-chave { position: absolute; top: 2px; left: 12px; font: var(--t-footnote); font-weight: 600; color: var(--alerta-ink, var(--alerta)); }
+.vz-conc-l { display: grid; grid-template-columns: minmax(84px, 36%) 1fr auto; gap: 10px; align-items: center; }
+.vz-conc-l:not(.top) { padding-left: 12px; }
+.vz-conc-rot { font: var(--t-subhead); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vz-conc-trilho { position: relative; height: 10px; border-radius: 5px; background: var(--fill-3); }
+.vz-conc-trilho i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--serie-neutra); }
+.vz-conc-l.top .vz-conc-trilho i { background: var(--alerta); }
+.vz-conc-l b { font: var(--t-footnote); font-weight: 600; font-variant-numeric: tabular-nums; min-width: 56px; text-align: right; }
+
+/* Mapa de calor com totais na margem */
+.vz-calor { --cel: minmax(0, 1fr); display: grid; gap: 2px; overflow: hidden; }
+.vz-calor-topo, .vz-calor-l { display: grid; grid-template-columns: 82px repeat(var(--n), var(--cel)) 64px; gap: 2px; align-items: end; }
+.vz-calor-topo { height: 36px; margin-bottom: 2px; }
+.vz-calor-topo > span { height: 100%; position: relative; }
+.vz-calor-topo > span i { position: absolute; left: 1px; right: 1px; bottom: 0; border-radius: 2px 2px 0 0; background: var(--serie-neutra); }
+.vz-calor-topo > span.max i { background: var(--label); }
+.vz-calor-nota { font: var(--t-caption2); color: var(--label-2); align-self: end; padding-left: 4px; height: auto !important; }
+.vz-calor-nota b { color: var(--label); }
+.vz-calor-rot { font: var(--t-caption1); color: var(--label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: center; }
+.vz-cel { height: 22px; border-radius: 3px; background: color-mix(in srgb, var(--serie-1) calc(var(--a) * 100%), var(--fill-3)); display: grid; place-items: center; }
+.vz-cel em { font: 600 calc(8.5px * var(--esc)) var(--font); font-style: normal; color: #fff; }
+.vz-calor-tot { height: 22px; align-self: center; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding-left: 4px; }
+.vz-calor-tot i { display: block; height: 4px; border-radius: 2px; background: var(--serie-neutra); }
+.vz-calor-tot.max i { background: var(--label-2); }
+.vz-calor-tot b { font: var(--t-caption2); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--label-2); white-space: nowrap; }
+.vz-calor-tot.max b { color: var(--label); }
+.vz-calor-l.eixo { align-items: start; }
+.vz-calor-l.eixo span { font: var(--t-caption2); color: var(--label-2); text-align: center; white-space: nowrap; overflow: visible; }
+.vz-calor-l.eixo span.max { color: var(--label); font-weight: 600; }
+
+/* Múltiplos pequenos */
+.vz-mult { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; }
+.vz-mult-p { margin: 0; min-width: 0; }
+.vz-mult-p figcaption { display: flex; justify-content: space-between; gap: 6px; font: var(--t-footnote); }
+.vz-mult-p figcaption span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--label); font-weight: 600; }
+.vz-mult-p figcaption b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vz-mult-p svg { display: block; width: 100%; height: 56px; margin-top: 4px; overflow: visible; }
+.vz-mult-p path { fill: none; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.vz-mult-p path.ctx { stroke: var(--label-4); stroke-width: 1; }
+.vz-mult-p path.foco { stroke: var(--serie-1); stroke-width: 2; }
+.vz-mult-p line.ref { stroke: var(--label-2); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.vz-mult-r { font: var(--t-caption1); color: var(--label-2); margin-top: 2px; }
+.vz-mult-r em { font-style: normal; font-weight: 600; }
+
+/* Distribuição */
+.vz-dist-frase { font: var(--t-subhead); margin: 0 0 10px; color: var(--label-2); }
+.vz-dist-frase b { font-weight: 600; }
+.vz-dist-regua { position: relative; height: 54px; border-bottom: 1px solid var(--separator); margin: 0 6px; }
+.vz-dist-regua i { position: absolute; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--serie-neutra); }
+.vz-dist-regua i.atual { width: 14px; height: 14px; margin-left: -7px; box-shadow: 0 0 0 2px var(--bg-2); z-index: 1; }
+.vz-dist-regua i.atual.ruim { background: var(--ruim); } .vz-dist-regua i.atual.bom { background: var(--bom); }
+.vz-dist-regua b.med { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--label-2); }
+.vz-dist-regua b.med span { position: absolute; top: -2px; left: 4px; font: var(--t-caption2); color: var(--label-2); white-space: nowrap; }
+.vz-dist-eixo { position: relative; display: flex; justify-content: space-between; font: var(--t-caption2); color: var(--label-2); margin: 4px 0 0; height: 16px; font-variant-numeric: tabular-nums; }
+.vz-dist-eixo .atual-rot { position: absolute; top: 0; transform: translateX(-50%); font-weight: 600; color: var(--label); background: var(--bg-2); padding: 0 3px; }
+
+/* Rebaixamento */
+.vz-sub svg { display: block; width: 100%; height: auto; overflow: visible; }
+.vz-sub-area { fill: color-mix(in srgb, var(--ruim) 22%, transparent); stroke: var(--ruim); stroke-width: 1.5; stroke-linejoin: round; }
+.vz-sub-guia { stroke: var(--ruim); stroke-width: 1; stroke-dasharray: 2 2; }
+.vz-sub-rot { fill: var(--ruim-ink, var(--ruim)); font: 600 10.5px var(--font); }
+.vz-sub .grade { stroke: var(--separator); stroke-width: .5; }
+.vz-sub .grade.zero { stroke: var(--label-3); stroke-width: 1; }
+.vz-sub .eixo { fill: var(--label-2); font: 500 10.5px var(--font); }
+
+/* Bloco "Em gráfico" injetado nos reports */
+.vz-bloco { margin: 4px 0 18px; padding: 16px; border-radius: var(--r-card); background: var(--bg-2); }
+.vz-bloco + .vz-bloco { margin-top: -6px; }
+.vz-bloco h4 { font: var(--t-headline); margin: 0 0 4px; }
+.vz-bloco .vz-sub-t { font: var(--t-footnote); color: var(--label-2); margin: 0 0 12px; }
+.vz-bloco .vz-fonte { font: var(--t-caption2); color: var(--label-3); margin: 10px 0 0; }
+
+/* Camadas novas dos gráficos interativos (js/charts.js) */
+.grafico .faixa { stroke: none; }
+.grafico .faixa.bom { fill: color-mix(in srgb, var(--bom) 20%, transparent); }
+.grafico .faixa.ruim { fill: color-mix(in srgb, var(--ruim) 16%, transparent); }
+.grafico .faixa-x { fill: var(--fill-3); }
+.grafico .faixa-x-rot { fill: var(--label-2); font: 600 9.5px var(--font); }
+.grafico .serie.lacuna { stroke-width: 1.5; stroke-dasharray: 3 4; opacity: .55; }
+.grafico .serie.fina { stroke-width: 1.3; opacity: .55; }
+.grafico .serie:not(.fina):not(.bench) { stroke-width: 2.6; }
+.grafico .rot-fim-v { fill: var(--label); font: 600 11px var(--font); font-variant-numeric: tabular-nums; }
+.grafico .rot-fim-n { fill: var(--label-2); font: 500 9.5px var(--font); }
+.grafico .rot-sel { fill: var(--label); font: 600 11px var(--font); font-variant-numeric: tabular-nums; }
+.grafico .rot-sel.neg { fill: var(--ruim-ink); }
+.grafico .rot-sel.pos { fill: var(--bom-ink); }
+.legenda i.hachura { background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px var(--c); }
+.grafico .guia-fim { stroke: var(--label-3); stroke-width: 1; stroke-dasharray: 1 3; }
+button.vz-halt-l { all: unset; display: block; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.vz-halt-l:active { opacity: .6; }
+button.vz-halt-l:focus-visible { outline: 2px solid var(--tint); outline-offset: 4px; border-radius: 6px; }
+.vz-halt-trilho u { position: absolute; top: 1px; height: 12px; border-radius: 3px; background: var(--bom-soft); text-decoration: none; }
+.vz-ponto.alerta { background: var(--alerta); }
+.vz-halt-trilho s.alerta { background: color-mix(in srgb, var(--alerta) 35%, transparent); }
+.vz-alerta { color: var(--alerta-ink); }
+.vz-sub-ref { fill: none; stroke: var(--label-3); stroke-width: 1.3; stroke-dasharray: 4 3; }
+.vz-sub-rotref { fill: var(--label-2); font: 600 10.5px var(--font); }
+.vz-casc-trilho i.neutro { background: var(--serie-neutra); }
+/* Report: blocos nativos e original recolhido */
+.rpt-secao .vz-bloco { border: 1px solid var(--separator); }
+.vz-eyebrow { font: var(--t-caption2); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--tint); margin: 0 0 4px; }
+.vz-orig { margin: -8px 0 18px; }
+.vz-orig > summary { list-style: none; cursor: pointer; font: var(--t-footnote); color: var(--tint); padding: 6px 2px; }
+.vz-orig > summary::-webkit-details-marker { display: none; }
+.vz-orig > summary::before { content: "▸ "; }
+.vz-orig[open] > summary::before { content: "▾ "; }
+.vz-bloco .grafico { margin-top: 4px; }

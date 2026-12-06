@@ -5,6 +5,7 @@
 // sobe e desce saiu daqui (foi para as faces).
 import { $, esc, brl, brlD, brlK, pct, pp, cls, clsGasto, n1, mesCurto, mesLongo, somaMeses, ICONE, estado, atraso, CFG, edicaoEsperada, FACES } from "./core.js";
 import { sparkline, barras, kEixo } from "./charts.js";
+import { bullet } from "./viz.js";
 import { chips, segCard, ligar, anel, brief, semana, alerta } from "./ui.js";
 import { faixa } from "./investimentos.js";
 import { projecaoPlano, metaDe, proximoMes, horizonte } from "./cartao.js";
@@ -115,18 +116,20 @@ function cardCartao(st) {
   const f = e.fatura, meta = metaDe(e, e.edicao);
   const fech = (e.serie || []).filter((s) => s.status === "fechado").slice(-12);
   const valor = sel.cartao === "mes" ? f.atual : f.media_12m;
-  const gap = valor - meta, escala = Math.max(valor, meta) * 1.08;
+  const gap = valor - meta;
   const acima = fech.filter((s) => s.fatura > metaDe(e, s.mes)).length;
+  const varAnt = sel.cartao === "mes" && f.anterior ? f.atual / f.anterior - 1 : null;
   return `<div class="card" style="margin-top:0">
     <div class="card-cab"><h3><span class="icone-face cartao">${ICONE.cartao}</span>Cartão</h3>${segCard("sel-cartao", [["mes", mesCurto(e.edicao)], ["12m", "12m"]], sel.cartao)}</div>
     <button class="mini" data-ir="${sel.cartao === "mes" ? "cartao" : "estrategia"}" data-sub="${sel.cartao === "mes" ? "" : "cartao"}" aria-label="Abrir Cartão">
       <div class="tile-corpo" style="margin-top:0">
         <div><div class="rotulo">${sel.cartao === "mes" ? "Fatura fechada" : "Média de 12 meses"}</div>
           <div class="valor num" style="font:600 calc(28px * var(--esc))/calc(34px * var(--esc)) var(--font-rounded)">${brl(valor)}</div>
-          <div class="linha num"><span class="${clsGasto(gap)}">${brlD(gap)}</span> vs meta de ${brlK(meta)}${sel.cartao === "12m" ? ` · ${acima} de ${fech.length} acima` : ""}</div></div>
+          <div class="linha num"><span class="${clsGasto(gap)}">${brlD(gap)}</span> vs meta de ${brlK(meta)}${sel.cartao === "12m" ? ` · ${acima} de ${fech.length} acima` : ""}</div>
+          ${varAnt != null ? `<div class="linha num"><span class="${clsGasto(varAnt)}">${varAnt > 0 ? "▲" : "▼"} ${Math.round(Math.abs(varAnt) * 100)}%</span> vs ${mesCurto(somaMeses(e.edicao, -1))}</div>` : ""}</div>
         ${sparkline(fech.map((s) => s.fatura), { ref: meta, cor: "var(--face-cartao)" })}
       </div>
-      <div class="meter" style="margin-top:12px"><div class="trilho"><div class="enche ${gap > 0 ? "acima" : "dentro"}" style="width:${(valor / escala) * 100}%"></div><div class="marca" style="left:${(meta / escala) * 100}%"></div></div></div>
+      ${bullet({ valor, meta, fmt: brlK, rotuloMeta: "meta", compacto: true })}
     </button>
     ${aviso("cartao")}
   </div>`;
@@ -140,10 +143,13 @@ function cardInvest(st) {
   let acc = 1;
   const twr = [0, ...(st.serie || []).slice(-12).filter((r) => r.r_consolidado != null).map((r) => ((acc *= 1 + r.r_consolidado) - 1) * 100)];
   const varP = p.atual != null && p.anterior != null ? p.atual - p.anterior : null;
+  const ultS = (st.serie || []).find((r) => r.mes === e.edicao);
+  const cdiMes = ultS?.cdi != null ? ultS.cdi * 100 : null;
   const gap = cons && cons.carteira_pct != null && cons.benchmark_pct != null ? cons.carteira_pct - cons.benchmark_pct : null;
   const corpo = sel.invest === "mes"
     ? `<div class="rotulo">Patrimônio B3</div><div class="valor num" style="font:600 calc(28px * var(--esc))/calc(34px * var(--esc)) var(--font-rounded)">${brl(p.atual)}</div>
-       <div class="linha num">${varP != null ? `<span class="${cls(varP)}">${brlD(varP)}</span> · ` : ""}TWR <span class="${cls(p.twr_mes_pct)}">${pct(p.twr_mes_pct)}</span></div>`
+       <div class="linha num">${varP != null ? `<span class="${cls(varP)}">${brlD(varP)}</span> · ` : ""}TWR <span class="${cls(p.twr_mes_pct)}">${pct(p.twr_mes_pct)}</span>${cdiMes != null ? ` · CDI ${pct(cdiMes)}` : ""}</div>
+       ${cdiMes != null && p.twr_mes_pct != null ? `<div class="linha num"><span class="${cls(p.twr_mes_pct - cdiMes)}">${pp(p.twr_mes_pct - cdiMes)}</span> vs CDI no mês</div>` : ""}`
     : `<div class="rotulo">Consolidado vs ${esc(cons?.benchmark_nome || "CDI")} · ${esc(cons?.janela || "12m")}</div><div class="valor num" style="font:600 calc(28px * var(--esc))/calc(34px * var(--esc)) var(--font-rounded)">${pct(cons?.carteira_pct, 1)}</div>
        <div class="linha num"><span class="${cls(gap)}">${pp(gap)}</span> vs ${pct(cons?.benchmark_pct, 1)}</div>`;
   return `<div class="card">
@@ -263,7 +269,7 @@ function secaoIntegrada(c, i) {
       <div class="grafico" id="g-integ"></div>
       <div class="leitura" id="l-integ"></div>
       <div class="legenda">${sel.integ === "valor"
-        ? `<span><i style="background:var(--face-cartao)"></i>Fatura do cartão</span><span><i style="background:var(--serie-3);border-radius:50%"></i>Rendimento da carteira</span>`
+        ? `<span><i style="background:var(--serie-3)"></i>Parte paga pelo rendimento</span><span><i style="background:var(--serie-neutra)"></i>Resto da fatura</span>`
         : `<span><i style="background:var(--serie-3)"></i>Rendimento ÷ fatura, por mês</span>`}</div>
     </div>
     <p class="rodape-secao">Rendimento = resultado de mercado da carteira B3, sem aportes. Fluxo da B3 = aportes menos resgates no período; resgates viram reserva ou consumo, e o app não atribui ao cartão.</p>
@@ -278,8 +284,11 @@ function desenharIntegrada(el, c, i) {
     $("#l-integ", el).innerHTML = `<div class="quando">${mesLongo(m.mes)}</div><div class="linhas num"><span>Fatura <b>${brl(m.fatura)}</b></span><span>Rendimento <b class="${cls(m.rend)}">${brlD(m.rend)}</b></span><span style="color:var(--label-2)">cobre ${m.fatura ? Math.round((m.rend / m.fatura) * 100) : 0}%</span></div>`;
   };
   if (sel.integ === "valor") {
-    barras(g, x.meses.map((m) => ({ rotulo: mesCurto(m.mes), estilo: "cheia", partes: [{ v: m.fatura, cor: "var(--face-cartao)" }] })), {
-      linha: { valores: x.meses.map((m) => m.rend), cor: "var(--serie-3)" }, fmtEixo: kEixo, altura: 170, aria: "Fatura do cartão e rendimento da carteira por mês", aoSelecionar: ler,
+    const pago = (m) => Math.max(0, Math.min(m.rend, m.fatura));
+    barras(g, x.meses.map((m) => ({ rotulo: mesCurto(m.mes), estilo: "cheia", partes: [{ v: pago(m), cor: "var(--serie-3)" }, { v: m.fatura - pago(m), cor: "var(--serie-neutra)" }] })), {
+      fmtEixo: kEixo, altura: 180, aria: "Fatura do cartão por mês, com a parte paga pelo rendimento da carteira", aoSelecionar: ler,
+      rotuloSel: (k) => { const m = x.meses[k]; return m.rend > 0 ? `rendimento cobre ${Math.round((pago(m) / m.fatura) * 100)}%` : "mês sem rendimento"; },
+      classeRotulo: (k) => (x.meses[k].rend > 0 ? "pos" : "neg"),
     });
   } else {
     barras(g, x.meses.map((m) => ({ rotulo: mesCurto(m.mes), estilo: "cheia", partes: [{ v: (m.rend / m.fatura) * 100, cor: "var(--serie-3)" }] })), {

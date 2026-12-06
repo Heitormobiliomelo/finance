@@ -2,6 +2,7 @@
 // navegáveis e vestido com o estilo do app. O conteúdo é o do Cowork, sem reescrita; o app só limpa
 // (sem script, sem estilo próprio do arquivo, sem eventos) e traduz cores para os tokens do tema.
 import { $, $$, esc, CFG, DEMO, estado, ler, gravar, mesLongo, mesCurto, abrirSheet, baixarArquivo } from "./core.js";
+import { enriquecerSecao } from "./reportviz.js";
 
 // ---------- Lista de reports na nuvem ----------
 /** Um report por mês: entre cópias do mesmo mês, o criado por último (vale nas duas convenções do Cowork:
@@ -272,6 +273,7 @@ function desenhar(el, face, r, rep, secoes, lista, irSub, titulo, sub) {
       ${prox ? `<button class="card mini direita" data-s="${i + 1}"><div class="rotulo">Próxima</div><div class="t">${esc(prox.curto)}</div></button>` : ""}
     </div>`;
   if (atual?.tipo === "app") atual.render($("#rpt-secao", el));
+  else if (atual) enriquecerSecao($("#rpt-secao", el), face, atual, r.mes);   // gráficos nativos (v0.9)
   $$("[data-s]", el).forEach((b) => b.addEventListener("click", () => {
     s.secao = +b.dataset.s;
     history.replaceState(null, "", `#${face}${s.secao ? "/s" + s.secao : ""}`);   // sem redesenhar a aba inteira

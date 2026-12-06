@@ -43,6 +43,9 @@
 .rpt a { color: var(--tint); text-decoration: none; }
 .rpt b, .rpt strong, .rc-forte { font-weight: 600; }
 .rpt em { font-style: normal; color: var(--orange); }
+.rpt [class^="vz-"] em, .rpt [class*=" vz-"] em { color: inherit; }
+.rpt .vz-bloco em.pos { color: var(--bom-ink); } .rpt .vz-bloco em.neg { color: var(--ruim-ink); } .rpt .vz-bloco em.vz-alerta { color: var(--alerta-ink); }
+.rpt .vz-bloco h4 { margin: 0 0 4px; }
 .rpt small { font: var(--t-footnote); }
 .rpt hr { border: 0; height: .5px; background: var(--separator); margin: 16px 0; }
 

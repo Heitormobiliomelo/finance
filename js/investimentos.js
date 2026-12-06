@@ -7,6 +7,7 @@
 // Premissas = as variáveis que governam tudo acima; salvas em premissas.json no Drive (o Cowork lê).
 import { $, $$, esc, brl, brlD, brlK, pct, pctAbs, pp, cls, n1, mesCurto, mesLongo, ICONE, estado, CFG, abrirSheet, salvarConfig } from "./core.js";
 import { linhas } from "./charts.js";
+import { halteres, divergente, concentracao } from "./viz.js";
 import { statusTxt } from "./adaptador.js";
 import { chips, segCard, ligar, ligarIr, ranking, acaoLinha, callout, brief, metricas } from "./ui.js";
 
@@ -179,19 +180,17 @@ export function telaVisao(el, e) {
     <section class="secao">
       <div class="secao-cab"><h2>Alocação contra as premissas</h2><button class="link-btn" data-ir="investimentos" data-sub="premissas">Premissas</button></div>
       <div class="card">
-        <div class="split-rot"><span>Hoje</span><span class="num">RV ${pctAbs(rvAtual)} · RF ${pctAbs(atualPct.rf)}</span></div>
-        <div class="split" style="margin-top:6px" role="img" aria-label="Alocação atual">${cl.map((k) => `<i style="width:${atualPct[k]}%;background:${COR_CL[k]}"></i>`).join("")}</div>
-        <div class="split-rot" style="margin-top:12px"><span>Alvo</span><span class="num">RV ${pctAbs(rvAlvo)} · RF ${pctAbs(P.alocacao.rf)}</span></div>
-        <div class="split" style="margin-top:6px" role="img" aria-label="Alocação alvo">${cl.map((k) => `<i style="width:${P.alocacao[k]}%;background:${COR_CL[k]}"></i>`).join("")}</div>
-        <div class="legenda">${cl.map((k) => `<span><i style="background:${COR_CL[k]}"></i>${ROT_CL[k]}</span>`).join("")}</div>
-      </div>
-      <div class="lista" style="margin-top:12px">
-        ${linhasAl.map((l) => `<button class="cel" data-ir="investimentos" data-sub="${l.k === "rf" ? "rf" : l.k === "brasil" ? "acoes" : "global"}">
-          <div class="principal"><div class="t">${ROT_CL[l.k]} <span class="chip ${l.st[1]}">${l.st[0]}</span></div><div class="d num">alvo ${pctAbs(l.alvo, 1)} · ${l.gap >= 0 ? "faltam" : "sobram"} ${brl(Math.abs(l.gap))}</div></div>
-          <div class="direita num">${pctAbs(l.atual, 1)}<div class="d">do total</div></div></button>`).join("")}
+        <div class="split-rot" style="margin-bottom:12px"><span>Renda variável</span><span class="num">hoje ${pctAbs(rvAtual)} · alvo ${pctAbs(rvAlvo)}</span></div>
+        ${halteres(linhasAl.map((l) => {
+          const b = bandaDe(l.alvo, P);
+          return { rot: ROT_CL[l.k], sub: `${l.st[0] === "no alvo" ? "na banda" : `${l.st[0]} da banda`} · ${l.gap >= 0 ? "faltam" : "sobram"} ${brlK(Math.abs(l.gap))}`,
+            a: l.alvo, b: l.atual, estado: l.st[0] === "no alvo" ? "bom" : "alerta", banda: [Math.max(0, l.alvo - b), l.alvo + b],
+            ir: "investimentos", irSub: l.k === "rf" ? "rf" : l.k === "brasil" ? "acoes" : "global" };
+        }), { fmt: (v) => pctAbs(v, 1), fmtDif: (d) => (Math.abs(d) < 0.05 ? "no alvo" : `${d > 0 ? "+" : "−"}${n1(Math.abs(d))} p.p.`), rotA: "alvo", rotB: "hoje", min: 0 })}
+        <div class="legenda"><span><i style="background:var(--bom-soft);box-shadow:inset 0 0 0 1px var(--bom)"></i>Banda sem mexer</span><span><i style="background:var(--alerta);border-radius:50%"></i>Fora da banda</span></div>
       </div>
       ${oQueFazer()}
-      <p class="rodape-secao">Banda de ${n1(P.banda)} p.p. antes de sugerir mexer. EUA inclui BDRs de empresas americanas; BDR de empresa brasileira (ex.: Nubank) conta como Brasil.</p>
+      <p class="rodape-secao">Anel = alvo; ponto = hoje; faixa verde = banda de até ${n1(P.banda)} p.p. antes de sugerir mexer. Toque numa classe para abrir a aba dela. EUA inclui BDRs de empresas americanas; BDR de empresa brasileira (ex.: Nubank) conta como Brasil.</p>
     </section>
 
     <section class="secao">
@@ -209,20 +208,19 @@ export function telaVisao(el, e) {
     <section class="secao">
       <div class="secao-cab"><h2>Contra o benchmark</h2><span class="acessorio">12 meses</span></div>
       <div class="card">
-        ${ranking((e.cards || []).map((c) => {
-          const gap = c.carteira_pct != null && c.benchmark_pct != null ? c.carteira_pct - c.benchmark_pct : null;
-          return { k: c.id, rot: c.rotulo, sub: `${c.benchmark_nome} ${pct(c.benchmark_pct, 1)} · ${c.janela}`, v: Math.max(0, c.carteira_pct ?? 0), ref: c.benchmark_pct != null ? Math.max(0, c.benchmark_pct) : null, txt: gap == null ? "n/d" : pp(gap), estado: gap == null ? "" : gap < 0 ? "acima" : "dentro" };
-        }), { refRot: "benchmark" })}
-        <div class="legenda"><span><i style="background:var(--bom)"></i>Acima do benchmark</span><span><i style="background:var(--ruim)"></i>Abaixo</span><span><i style="background:var(--label);width:2px"></i>Benchmark</span></div>
+        ${halteres((e.cards || []).filter((c) => c.carteira_pct != null && c.benchmark_pct != null).map((c) => ({
+          k: c.id, rot: c.rotulo, sub: `${c.benchmark_nome} ${pct(c.benchmark_pct, 1)} · ${c.janela}${c.leitura_brl != null ? ` · ${brlD(c.leitura_brl)}` : ""}`, a: c.benchmark_pct, b: c.carteira_pct,
+        })), { fmt: (v) => pct(v, 1), fmtDif: (d) => pp(d), rotA: "benchmark", rotB: "carteira", maiorMelhor: true })}
       </div>
-      <p class="rodape-secao">Barra = retorno da carteira; diferença em pontos percentuais. Toque para a nota de cada linha.</p>
+      <p class="rodape-secao">${(() => { const cs = (e.cards || []).filter((c) => c.carteira_pct != null && c.benchmark_pct != null), ganha = cs.filter((c) => c.carteira_pct >= c.benchmark_pct).length;
+        return `${ganha} de ${cs.length} ${cs.length === 1 ? "frente bate" : "frentes batem"} o benchmark.`; })()} A diferença em pontos percentuais vai escrita; o traço entre anel e ponto é o tamanho dela. Toque para a nota de cada linha.</p>
     </section>
 
     ${evolucaoHtml(e)}
     ${rodape(e)}`;
 
   ligarIr(el);
-  $$(".rk[data-k]", el).forEach((b) => b.addEventListener("click", () => sheetCard(e, b.dataset.k)));
+  $$(".vz-halt-l[data-k]", el).forEach((b) => b.addEventListener("click", () => sheetCard(e, b.dataset.k)));
   ligarEvolucao(el, e);
 }
 
@@ -256,9 +254,8 @@ function evolucaoHtml(e) {
       <div class="seg" role="tablist" aria-label="Janela" style="margin-bottom:12px">${[[12, "1A"], [24, "2A"], [36, "3A"], [0, "Tudo"]].map(([n, r]) => `<button role="tab" data-j="${n}" aria-selected="${n === janela}">${r}</button>`).join("")}</div>
       <div class="grafico" id="g-twr"></div>
       <div class="leitura" id="l-twr"></div>
-      <div class="legenda">${ativas.map((s) => `<span><i class="${s.bench ? "tracejado" : ""}" style="${s.bench ? `border-color:${s.cor}` : `background:${s.cor}`}"></i>${s.nome}</span>`).join("")}</div>
     </div>
-    <p class="rodape-secao">Série até ${mesLongo(ultimo)}. Toque ou arraste para ler um mês.${ultimo < e.edicao ? " A série ainda não inclui o mês desta edição." : ""}${ativas.length < SERIES.length ? " Renda fixa sai da janela quando há meses sem cobertura." : ""}</p>
+    <p class="rodape-secao">Série até ${mesLongo(ultimo)}. Nome e valor de cada linha na ponta; tracejado é benchmark. A área entre Consolidado e CDI fica verde quando a carteira lidera e vermelha quando fica atrás. Toque ou arraste para ler um mês.${ultimo < e.edicao ? " A série ainda não inclui o mês desta edição." : ""}${ativas.length < SERIES.length ? " Renda fixa sai da janela quando há meses sem cobertura." : ""}</p>
     <details class="recolhe"><summary><span>Por ano civil</span>${ICONE.chev}</summary><div class="tabela" style="margin-top:8px">${tabelaAnual(serie)}</div></details>
     ${(e.panorama || []).length ? `<details class="recolhe"><summary><span>Panorama por janela</span>${ICONE.chev}</summary>
       <div class="tabela" style="margin-top:8px"><table><thead><tr><th>Janela</th><th>Ações</th><th>RF</th><th>Consol.</th><th>Ibov</th><th>CDI</th></tr></thead><tbody>
@@ -282,12 +279,15 @@ function ligarEvolucao(el, e) {
   const rows = janela ? serie.slice(-janela) : serie;
   const ativas = SERIES.filter((s) => rows.every((r) => r[s.k] != null));
   const base = antes(rows[0].mes), rot = [base, ...rows.map((r) => r.mes)];
-  const series = ativas.map((s) => ({ ...s, pts: acumulado(rows, s.k) }));
+  // Destaque (casos 6 e 40): Consolidado e CDI na frente; sleeves e Ibovespa finos, como contexto.
+  const series = ativas.map((s) => ({ ...s, pts: acumulado(rows, s.k), fina: !["r_consolidado", "cdi"].includes(s.k) }));
+  const iC = series.findIndex((s) => s.k === "r_consolidado"), iCdi = series.findIndex((s) => s.k === "cdi");
   linhas($("#g-twr", el), rot, series, {
-    fmtX: mesCurto, aria: "Retorno acumulado da carteira contra Ibovespa e CDI",
+    fmtX: mesCurto, aria: "Retorno acumulado da carteira contra Ibovespa e CDI", altura: 240, rotulosFim: true,
+    fmtFim: (v) => pct(v, 1), faixa: iC >= 0 && iCdi >= 0 ? { de: iC, ate: iCdi } : null,
     aoSelecionar: (i) => {
       $("#l-twr", el).innerHTML = `<div class="quando">${i === 0 ? `Base: fim de ${mesLongo(base)}` : `${mesCurto(rows[0].mes)} a ${mesCurto(rot[i])} · ${i} ${i === 1 ? "mês" : "meses"}`}</div>
-        <div class="linhas num">${series.map((s) => `<span>${s.nome} <b>${pct(s.pts[i], 1)}</b></span>`).join("")}</div>`;
+        <div class="linhas num">${iC >= 0 && iCdi >= 0 ? `<span class="${cls(series[iC].pts[i] - series[iCdi].pts[i])}"><b>${pp(series[iC].pts[i] - series[iCdi].pts[i])}</b> consolidado vs CDI</span>` : ""}${series.map((s) => `<span>${s.nome} <b>${pct(s.pts[i], 1)}</b></span>`).join("")}</div>`;
     },
   });
 }
@@ -444,7 +444,6 @@ export function telaAcoes(el, e) {
       ${tr ? `<div class="card">
         <div class="grafico" id="g-tr"></div>
         <div class="leitura" id="l-tr"></div>
-        <div class="legenda"><span><i style="background:var(--serie-2)"></i>Suas ações</span><span><i class="tracejado" style="border-color:var(--serie-bench-1)"></i>Ibovespa</span></div>
       </div>
       ${metricas([
         { v: pp(gapTR), rot: "Contra o Ibovespa", d: `${pct(tr.acoes, 1)} contra ${pct(tr.ibov, 1)}`, cls: cls(gapTR) },
@@ -453,20 +452,23 @@ export function telaAcoes(el, e) {
         { v: pct(tr.ddA, 1), rot: "Pior queda", d: `Ibovespa ${pct(tr.ddB, 1)}`, cls: tr.ddA > tr.ddB ? "pos" : "neg" },
       ])}
       ${callout(gapTR >= 0 ? "Bateu o índice na janela." : "Ficou atrás do índice na janela.", esc(conclusaoTR(tr, sl)), gapTR >= 0 ? "bom" : "tint")}` : `<div class="card"><p class="vazio-txt">Série insuficiente.</p></div>`}
-      <p class="rodape-secao">TWR da carteira real mês a mês (ações Brasil e exterior juntas), não backtest da composição atual. O Ibovespa só mede bem a parte Brasil.${(estado.faces.investimentos.edicao?.pendencias_dados || []).some((p) => /2022-2024/.test(p)) ? " Série de 2022 a 2024 ainda não auditada." : ""}</p>
+      <p class="rodape-secao">Verde: distância quando suas ações lideram; vermelho: quando o Ibovespa lidera. TWR da carteira real mês a mês (ações Brasil e exterior juntas), não backtest da composição atual. O Ibovespa só mede bem a parte Brasil.${(estado.faces.investimentos.edicao?.pendencias_dados || []).some((p) => /2022-2024/.test(p)) ? " Série de 2022 a 2024 ainda não auditada." : ""}</p>
     </section>
 
     ${e.consenso ? `<section class="secao">
       <div class="secao-cab"><h2>Consenso das casas</h2><span class="acessorio">votos</span></div>
       <div class="card">
-        ${ranking(e.consenso.placar.slice().sort((a, b) => b.votos - a.votos).map((c) => ({ rot: c.papel, sub: naCart(x, c.papel) ? "na carteira" : "fora da carteira", v: c.votos, ref: c.antes, txt: `${c.votos}${c.antes == null ? " novo" : c.votos !== c.antes ? ` ${c.votos > c.antes ? "+" : "−"}${Math.abs(c.votos - c.antes)}` : ""}`, estado: naCart(x, c.papel) ? "dentro" : "" })), { refRot: "mês anterior" })}
-        <div class="legenda"><span><i style="background:var(--bom)"></i>Na carteira</span><span><i style="background:var(--tint)"></i>Fora</span><span><i style="background:var(--label);width:2px"></i>Mês anterior</span></div>
+        ${halteres(e.consenso.placar.slice().sort((a, b) => b.votos - a.votos || (b.votos - (b.antes ?? 0)) - (a.votos - (a.antes ?? 0))).map((c) => ({
+          rot: c.papel, sub: `${naCart(x, c.papel) ? "na carteira" : "fora da carteira"}${c.antes == null ? " · entrou agora" : ""}`, a: c.antes ?? 0, b: c.votos,
+        })), { fmt: (v) => String(v), fmtDif: (d) => (d === 0 ? "=" : `${d > 0 ? "+" : "−"}${Math.abs(d)}`), sufixo: " votos", rotA: "mês anterior", rotB: "agora", maiorMelhor: true, min: 0 })}
       </div>
-      <p class="rodape-secao">${esc(e.consenso.fonte)}. Peso igual por casa; o que entrou e saiu (Δ) é o sinal mais estável.${e.consenso.secundaria ? ` Fonte secundária (${esc(e.consenso.secundaria.nome)}) não entra na conta.` : ""}</p>
+      <p class="rodape-secao">${esc(e.consenso.fonte)}. Peso igual por casa; o que entrou e saiu (Δ, o traço entre anel e ponto) é o sinal mais estável.${e.consenso.secundaria ? ` Fonte secundária (${esc(e.consenso.secundaria.nome)}) não entra na conta.` : ""}</p>
     </section>` : ""}
 
     ${efetividadeHtml(e, x)}
     ${fluxoHtml(e)}
+
+    ${concContrHtml(e, x, P)}
 
     <section class="secao">
       <div class="secao-cab"><h2>Carteira de ações</h2>${segCard("sel-ordem", [["peso", "Peso"], ["1m", "1m"]], selAc.ordem)}</div>
@@ -484,7 +486,7 @@ export function telaAcoes(el, e) {
     const rot = [antes(tr.de), ...tr.rows.map((r) => r.mes)];
     const ser = [{ nome: "Suas ações", cor: "var(--serie-2)", pts: acumulado(tr.rows, "r_acoes") }, { nome: "Ibovespa", cor: "var(--serie-bench-1)", bench: true, pts: acumulado(tr.rows, "ibov") }];
     linhas($("#g-tr", el), rot, ser, {
-      fmtX: mesCurto, altura: 190, aria: "Retorno acumulado das ações contra o Ibovespa",
+      fmtX: mesCurto, altura: 200, aria: "Retorno acumulado das ações contra o Ibovespa", faixa: { de: 0, ate: 1 }, rotulosFim: true, fmtFim: (v) => pct(v, 1),
       aoSelecionar: (i) => {
         const g = ser[0].pts[i] - ser[1].pts[i];
         $("#l-tr", el).innerHTML = `<div class="quando">${i === 0 ? `Base: fim de ${mesLongo(rot[0])}` : `até ${mesLongo(rot[i])}`}</div>
@@ -512,6 +514,32 @@ function teseHtml(e) {
   </section>`;
 }
 const naCart = (x, papel) => x.acoes.some((a) => a.papel === papel);
+
+/** Concentração (k maiores sobre o patrimônio total) e quem fez o retorno de 12 meses, em p.p. da carteira. */
+function concContrHtml(e, x, P) {
+  const acs = x.acoes.filter((a) => a.pct_patr != null);
+  if (acs.length < 3) return "";
+  const k = Math.min(5, acs.length - 1);
+  const ord = acs.slice().sort((a, b) => b.pct_patr - a.pct_patr), topPatr = ord.slice(0, k).reduce((s, a) => s + a.pct_patr, 0);
+  const rvPatr = acs.reduce((s, a) => s + a.pct_patr, 0);
+  const acimaTeto = acs.filter((a) => a.tipo === "acao" && a.pct_patr > P.limites.acao_max);
+  const contr = acs.filter((a) => a.contr12m_pp != null);
+  const somaC = contr.reduce((s, a) => s + a.contr12m_pp, 0);
+  const pos = contr.filter((a) => a.contr12m_pp > 0).sort((a, b) => b.contr12m_pp - a.contr12m_pp);
+  const neg = contr.filter((a) => a.contr12m_pp < 0).sort((a, b) => a.contr12m_pp - b.contr12m_pp);
+  const top2 = pos.slice(0, 2).reduce((s, a) => s + a.contr12m_pp, 0);
+  return `<section class="secao">
+      <div class="secao-cab"><h2>Concentração</h2><span class="acessorio">% do patrimônio total</span></div>
+      <div class="card">${concentracao(acs.map((a) => ({ rot: a.papel, sub: a.mercado !== "Brasil" ? a.mercado : a.tipo !== "acao" ? a.tipo.toUpperCase() : "", v: a.pct_patr })),
+        { k, fmt: (v) => pctAbs(v, 1), rotulo: (n) => `${n} maiores = ${pctAbs(topPatr, 1)} do patrimônio (${Math.round((topPatr / rvPatr) * 100)}% das ações)`, max: 10 })}</div>
+      <p class="rodape-secao">${acimaTeto.length ? `${acimaTeto.map((a) => esc(a.papel)).join(", ")} ${acimaTeto.length === 1 ? "passa" : "passam"} do teto de ${n1(P.limites.acao_max)}% do patrimônio por ação.` : `Nenhuma ação passa do teto de ${n1(P.limites.acao_max)}% do patrimônio.`} Concentração medida sobre o patrimônio total, não sobre o book de ações.</p>
+    </section>
+    ${contr.length >= 3 ? `<section class="secao">
+      <div class="secao-cab"><h2>Quem fez o retorno</h2><span class="acessorio">12 meses, p.p.</span></div>
+      <div class="card">${divergente(contr.map((a) => ({ rot: a.papel, v: a.contr12m_pp })), { fmt: (v) => pp(v), rotuloZero: "0" })}</div>
+      <p class="rodape-secao num">Soma ${pp(somaC)}.${pos.length ? ` ${pos.slice(0, 2).map((a) => esc(a.papel)).join(" e ")} ${pos.length > 1 ? "trouxeram" : "trouxe"} ${pp(top2)}` : ""}${neg.length ? `; ${neg.slice(0, 2).map((a) => esc(a.papel)).join(" e ")} ${neg.length > 1 ? "tiraram" : "tirou"} ${pp(neg.slice(0, 2).reduce((s, a) => s + a.contr12m_pp, 0))}` : ""}. Contribuição = peso × retorno de cada papel na carteira de ações.</p>
+    </section>` : ""}`;
+}
 
 function conclusaoTR(tr, sl) {
   const partes = [];
@@ -675,6 +703,13 @@ export function telaRF(el, e) {
         ${al.protecao_real_pct != null ? `<div class="cel"><div class="principal"><div class="t">Proteção real</div><div class="d">${brl(al.protecao_real_brl)} em IPCA+</div></div><div class="direita">${pctAbs(al.protecao_real_pct, 1)}<div class="d">do total</div></div></div>` : ""}
       </div>
     </section>
+
+    ${rfItens.filter((r) => r.pct_cdi != null).length >= 2 ? `<section class="secao">
+      <div class="secao-cab"><h2>Cada título contra o CDI</h2><span class="acessorio">% do CDI do período</span></div>
+      <div class="card">${divergente(rfItens.filter((r) => r.pct_cdi != null).map((r) => ({ rot: r.ativo, sub: [r.regime === "isento" ? "isento, bruto equivalente" : r.regime, r.desde ? `desde ${r.desde}` : "", brlK(r.valor)].filter(Boolean).join(" · "), v: r.pct_cdi })),
+        { fmt: (v) => pctAbs(v, 0), zero: 100, rotuloZero: "100% do CDI" })}</div>
+      <p class="rodape-secao">À direita da régua, o título rendeu mais que o CDI dos mesmos meses em que esteve na carteira; à esquerda, menos. LCA, LCI, CRI e CRA comparados pelo bruto equivalente (÷ 0,85), nunca pelo isento cru.</p>
+    </section>` : ""}
 
     <section class="secao">
       <div class="secao-cab"><h2>Títulos</h2><span class="acessorio">${rfItens.length}</span></div>

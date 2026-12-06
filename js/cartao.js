@@ -5,6 +5,7 @@
 // estrutural (R$ 8 mil) ficam como referências para ir comprimindo.
 import { $, $$, esc, brl, brlD, brlK, pctAbs, clsGasto, mesCurto, mesLongo, mesNome, ICONE, abrirSheet, estado, ler, gravar, somaMeses, difMeses, salvarConfig } from "./core.js";
 import { barras, kEixo } from "./charts.js";
+import { bullet } from "./viz.js";
 import { chips, segCard, ligar, ligarIr, ranking, capsulas, metricas, callout, acaoLinha, anel } from "./ui.js";
 
 const SUBS = [["mes", "Mês"], ["orcamento", "Orçamento"], ["parcelas", "Parcelas"], ["simular", "Simular"]];
@@ -56,6 +57,13 @@ function definirMeta(e, ym, valor) {
 }
 
 const fechados = (e) => (e.serie || []).filter((s) => s.status === "fechado");
+/** Barra empilhada parcelas + novo, com a parte acima da meta separada em vermelho. */
+export function partesMeta(parc, novo, meta) {
+  const exc = meta != null ? Math.max(0, parc + novo - meta) : 0, excNovo = Math.min(exc, novo);
+  return [{ v: parc, cor: CORES.rigida, padrao: "hachura" }, { v: novo - excNovo, cor: CORES.novo }, { v: excNovo, cor: "var(--ruim)" }];
+}
+export const rotGap = (t, meta) => (meta == null ? "" : t > meta ? `+${brlK(t - meta)}` : `folga ${brlK(meta - t)}`);
+const LEG_META = `<span><i class="hachura" style="--c:var(--serie-neutra)"></i>Parcelas antigas</span><span><i style="background:var(--serie-1)"></i>Gasto novo</span><span><i style="background:var(--ruim)"></i>Acima da meta</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span>`;
 const consumoNovo = (s) => s.avista + s.parcelas_novas;
 
 // =====================================================================
@@ -108,7 +116,6 @@ function destinoAlavanca(a) {
 export function telaMes(el, e) {
   const f = e.fatura, meta = metaDe(e, e.edicao), mot = motivosMes(e, e.edicao);
   const gap = f.atual - meta, varMes = f.anterior != null ? f.atual - f.anterior : null;
-  const escala = Math.max(f.atual, meta) * 1.08;
   const nat = e.natureza || [];
   const campo = selMes.nat === "mes" ? "valor" : "media_12m";
   const totNat = nat.reduce((s, n) => s + n[campo], 0) || 1;
@@ -127,10 +134,7 @@ export function telaMes(el, e) {
       <div class="rotulo">Fatura fechada · ${mesCurto(e.edicao)}</div>
       <div class="valor num">${brl(f.atual)}</div>
       <div class="delta num">${varMes != null ? `<span class="${clsGasto(varMes)}">${brlD(varMes)}</span> <span style="color:var(--label-2)">vs ${mesNome(prevMes(e.edicao))}</span>` : ""}</div>
-      <div class="meter" role="img" aria-label="Fatura de ${brl(f.atual)} contra a meta do mês de ${brl(meta)}">
-        <div class="trilho"><div class="enche ${gap > 0 ? "acima" : "dentro"}" style="width:${(f.atual / escala) * 100}%"></div><div class="marca" style="left:${(meta / escala) * 100}%"></div></div>
-        <div class="legenda num"><span>Meta de ${mesCurto(e.edicao)}: ${brl(meta)}</span><span class="${gap > 0 ? "neg" : "pos"}">${gap > 0 ? `${brl(gap)} acima` : `${brl(-gap)} abaixo`}</span></div>
-      </div>
+      ${bullet({ valor: f.atual, meta, fmt: brl, rotuloMeta: `Meta de ${mesCurto(e.edicao)}:` })}
       ${mot ? `<button class="motivo-linha" data-mot="${e.edicao}"><span>${gap > 0 ? "Por que passou" : "Por que fechou"}: ${esc(motivoCurto(mot))}</span>${ICONE.chev}</button>` : ""}
     </div>
     ${acaoLinhaMeta(e, prox)}
@@ -206,8 +210,11 @@ function sheetCategoria(e, nome) {
       <div class="leitura" id="l-cat"></div>
     </div>
     <p class="rodape-secao">Últimos 12 meses de fatura fechada.${e.categorias_mes ? "" : " Histórico por categoria ausente nesta edição."}</p>`,
-    (sh) => barras($("#g-cat", sh), hist.map((h) => ({ rotulo: mesCurto(h.mes), partes: [{ v: h.v, cor: "var(--serie-1)" }] })), {
+    (sh) => barras($("#g-cat", sh), hist.map((h) => ({ rotulo: mesCurto(h.mes), partes: cat.teto
+        ? [{ v: Math.min(h.v, cat.teto), cor: "var(--serie-neutra)" }, { v: Math.max(0, h.v - cat.teto), cor: "var(--ruim)" }]
+        : [{ v: h.v, cor: "var(--serie-1)" }] })), {
       meta: cat.teto, metaRotulo: "teto", fmtEixo: kEixo, altura: 170, aria: `Gasto mensal em ${nome}`,
+      rotuloSel: (i) => brlK(hist[i].v), classeRotulo: (i) => (cat.teto && hist[i].v > cat.teto ? "neg" : ""),
       aoSelecionar: (i) => { $("#l-cat", sh).innerHTML = `<div class="quando">${mesLongo(hist[i].mes)}</div><div class="linhas num"><span><b>${brl(hist[i].v)}</b></span>${cat.teto ? `<span class="${hist[i].v > cat.teto ? "neg" : "pos"}">${brlD(hist[i].v - cat.teto)} vs teto</span>` : ""}</div>`; },
     }));
 }
@@ -297,8 +304,9 @@ export function telaOrcamento(el, e) {
       <div class="card">
         <div class="grafico" id="g-orc"></div>
         <div class="leitura" id="l-orc"></div>
-        <div class="legenda"><span><i style="background:var(--serie-1)"></i>Gasto novo</span><span><i style="background:var(--serie-neutra)"></i>Parcelas antigas</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div>
+        <div class="legenda">${LEG_META}</div>
       </div>
+      <p class="rodape-secao num">${linhas.length ? `Vermelho é o que passou da meta: ${brl(linhas.reduce((a, m) => a + Math.max(0, m.gap), 0))} somados em ${linhas.length - ating} ${linhas.length - ating === 1 ? "mês" : "meses"}.` : ""} A última barra é a próxima fatura: só o que já está contratado.</p>
     </section>
 
     <section class="secao">
@@ -323,8 +331,10 @@ export function telaOrcamento(el, e) {
   const itens = linhas.map((m) => ({ mes: m.ym, novo: m.novo, parc: m.parc, meta: m.meta, fechado: true }))
     .concat([{ mes: prox, novo: 0, parc, meta, fechado: false }]);
   const n = itens.length;
-  barras($("#g-orc", el), itens.map((x) => ({ rotulo: mesCurto(x.mes), estilo: x.fechado ? "cheia" : "projecao", partes: [{ v: x.parc, cor: CORES.rigida }, { v: x.novo, cor: CORES.novo }] })), {
+  barras($("#g-orc", el), itens.map((x) => ({ rotulo: mesCurto(x.mes), estilo: x.fechado ? "cheia" : "projecao", partes: partesMeta(x.parc, x.novo, x.meta) })), {
     metasItens: itens.map((x) => x.meta), metaRotulo: "meta", fmtEixo: kEixo, aria: "Fatura de cada mês contra a meta daquele mês",
+    rotuloSel: (i) => (itens[i].fechado ? rotGap(itens[i].parc + itens[i].novo, itens[i].meta) : `${brlK(Math.max(0, itens[i].meta - itens[i].parc))} livres`),
+    classeRotulo: (i) => (itens[i].parc + itens[i].novo > itens[i].meta ? "neg" : "pos"), rotuloAcimaDe: (i) => itens[i].meta,
     marcarRotulos: n > 14 ? [0, Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1] : [0, Math.floor((n - 1) / 2), n - 1],
     selecionado: Math.max(0, n - 2),
     aoSelecionar: (i) => {
@@ -373,6 +383,7 @@ export function telaParcelas(el, e) {
       ${libera > 0 ? `<div class="delta num" style="color:var(--label-2);margin-top:4px">Parcelas caem do pico de ${brl(ini.valor)} em ${mesNome(ini.mes)} para ${brl(fimAno.valor)} em ${mesNome(fimAno.mes)}: libera ${brl(libera)}/mês.</div>` : ""}
       <div class="grafico" id="g-cauda"></div>
       <div class="leitura" id="l-cauda"></div>
+      <div class="legenda"><span><i class="hachura" style="--c:var(--serie-neutra)"></i>Já contratado</span><span><i style="background:var(--bom-soft);box-shadow:inset 0 0 0 1px var(--bom)"></i>Livre até a meta</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div>
     </div>
     ${callout("A folga só vira redução", "se não virar consumo novo. Faturas futuras trazem só o que já foi parcelado: não são projeção de gasto.", "tint")}
 
@@ -400,8 +411,10 @@ export function telaParcelas(el, e) {
   $("#parc-mais", el)?.addEventListener("click", () => { selParc.todos = !selParc.todos; telaParcelas(el, e); });
   ligarIr(el);
   if (!fut.length) { $("#g-cauda", el).innerHTML = `<p class="rodape-secao" style="margin:8px 0 0">Nenhuma parcela futura contratada.</p>`; return; }
-  barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.valor, cor: p.mes <= hz ? CORES.rigida : "var(--fill)" }] })), {
-    fmtEixo: kEixo, altura: 160, aria: "Parcelas já contratadas por fatura futura",
+  barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.valor, cor: p.mes <= hz ? CORES.rigida : "var(--label-3)", padrao: "hachura" }, { v: Math.max(0, metaDe(e, p.mes) - p.valor), cor: "var(--bom-soft)" }] })), {
+    fmtEixo: kEixo, altura: 170, aria: "Parcelas já contratadas por fatura futura, contra a meta de cada mês",
+    metasItens: fut.map((p) => metaDe(e, p.mes)), metaRotulo: "meta",
+    rotuloSel: (i) => `${brlK(Math.max(0, metaDe(e, fut[i].mes) - fut[i].valor))} livres`, classeRotulo: () => "pos",
     marcarRotulos: fut.map((_, i) => i).filter((i) => i % 2 === 0),
     selecionado: Math.max(0, fut.indexOf(fimAno ?? fut[0])),
     aoSelecionar: (i) => { const mt = metaDe(e, fut[i].mes); $("#l-cauda", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(fut[i].mes)}</div><div class="linhas num"><span><b>${brl(fut[i].valor)}</b> já contratados</span><span style="color:var(--label-2)">${brl(Math.max(0, mt - fut[i].valor))} livres na meta de ${brl(mt)}</span></div>`; },
@@ -449,8 +462,7 @@ export function telaSimular(el, e) {
       <div class="rotulo">Fatura projetada de ${mesCurto(alvo)}</div>
       <div class="valor num" id="pl-valor"></div>
       <div class="delta num" id="pl-delta"></div>
-      <div class="meter"><div class="trilho"><div class="enche" id="pl-enche"></div><div class="marca" id="pl-marca"></div></div>
-        <div class="legenda num"><span>Meta de ${mesCurto(alvo)}: ${brl(metaAlvo)}</span><span id="pl-gap"></span></div></div>
+      <div id="pl-bullet"></div>
       <div class="ponte num">
         <div><span>Gasto novo</span><b id="pl-consumo"></b></div>
         <div><span>Economia/mês</span><b id="pl-eco"></b></div>
@@ -463,7 +475,7 @@ export function telaSimular(el, e) {
     <section class="secao">
       <div class="secao-cab"><h2>Próximos meses</h2><span class="acessorio">simulação</span></div>
       <div class="card"><div class="grafico" id="g-plano"></div><div class="leitura" id="l-plano"></div>
-        <div class="legenda"><span><i style="background:var(--serie-1)"></i>Gasto novo simulado</span><span><i style="background:var(--serie-neutra)"></i>Parcelas contratadas</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div></div>
+        <div class="legenda"><span><i class="hachura" style="--c:var(--serie-neutra)"></i>Parcelas contratadas</span><span><i style="background:var(--serie-1)"></i>Gasto novo simulado</span><span><i style="background:var(--ruim)"></i>Acima da meta</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta</span></div></div>
     </section>
 
     <section class="secao">
@@ -488,12 +500,10 @@ export function telaSimular(el, e) {
   const atualizar = (redesenhar = true) => {
     const { consumo, proj } = calc();
     const fim = proj[0];
-    const total = fim.parc + fim.novo, gap = total - metaAlvo, escala = Math.max(total, metaAlvo) * 1.08;
+    const total = fim.parc + fim.novo, gap = total - metaAlvo;
     $("#pl-valor", el).textContent = brl(total);
     $("#pl-delta", el).innerHTML = `<span class="${clsGasto(total - e.fatura.media_12m)}">${brlD(total - e.fatura.media_12m)}</span> <span style="color:var(--label-2)">vs média 12m</span>`;
-    const enche = $("#pl-enche", el); enche.style.width = (total / escala) * 100 + "%"; enche.className = "enche " + (gap > 0 ? "acima" : "dentro");
-    $("#pl-marca", el).style.left = (metaAlvo / escala) * 100 + "%";
-    $("#pl-gap", el).innerHTML = `<span class="${gap > 0 ? "neg" : "pos"}">${gap > 0 ? brl(gap) + " acima" : brl(-gap) + " abaixo"}</span>`;
+    $("#pl-bullet", el).innerHTML = bullet({ valor: total, meta: metaAlvo, fmt: brl, rotuloMeta: `Meta de ${mesCurto(alvo)}:` });
     $("#pl-consumo", el).textContent = brl(consumo);
     const eco = consumoBase - consumo;
     $("#pl-eco", el).innerHTML = `<span class="${eco > 0 ? "pos" : eco < 0 ? "neg" : ""}">${brl(eco)}</span>`;
@@ -508,9 +518,10 @@ export function telaSimular(el, e) {
     if (redesenhar) desenhar(proj);
   };
   const desenhar = (proj) => barras($("#g-plano", el), proj.map((p) => ({
-    rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.parc, cor: CORES.rigida }, { v: p.novo, cor: CORES.novo }],
+    rotulo: mesCurto(p.mes), estilo: "cheia", partes: partesMeta(p.parc, p.novo, p.meta),
   })), {
     metasItens: proj.map((p) => p.meta), metaRotulo: "meta", fmtEixo: kEixo, altura: 180, aria: "Fatura projetada por mês contra a meta de cada mês", selecionado: sel,
+    rotuloSel: (i) => rotGap(proj[i].parc + proj[i].novo, proj[i].meta), classeRotulo: (i) => (proj[i].parc + proj[i].novo > proj[i].meta ? "neg" : "pos"), rotuloAcimaDe: (i) => proj[i].meta,
     marcarRotulos: proj.map((_, i) => i),
     aoSelecionar: (i) => {
       sel = i; const p = proj[i], t = p.parc + p.novo;
