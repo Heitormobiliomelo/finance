@@ -23,6 +23,8 @@ export const brl = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + nf0.f
 export const brlC = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + nf2.format(Math.abs(v)));
 // Abaixo de R$ 1 mil, "R$ 0,2 mil" lê pior que "R$ 200": vira reais inteiros.
 export const brlK = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + (Math.abs(v) < 950 ? nf0.format(Math.round(Math.abs(v))) : nf1.format(Math.abs(v) / 1000).replace(/,0$/, "") + " mil"));
+/** Valor de meta em mil sem arredondar a casa que importa: 10000 → "R$ 10 mil", 9750 → "R$ 9,75 mil". */
+export const brlMil = (v) => (v == null ? ND : v % 1000 === 0 || Math.abs(v) < 950 ? brlK(v) : `R$ ${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mil`);
 export const brlD = (v) => (v == null ? ND : sinal(v) + "R$ " + nf0.format(Math.abs(v)));
 export const pct = (v, casas = 2) => (v == null ? ND : sinal(v) + (casas === 1 ? nf1 : casas === 0 ? nf0 : nf2).format(Math.abs(v)) + "%");
 export const pctAbs = (v, casas = 0) => (v == null ? ND : (casas === 1 ? nf1 : casas === 2 ? nf2 : nf0).format(v) + "%");

@@ -15,12 +15,17 @@ const SUBS = {
   c: [["gastos", "Gastos"], ["padroes", "Padrões"], ["parcelas", "Parcelas"], ["simular", "Simular"]],
   i: [["historico", "Histórico"], ["ativos", "Ativos"], ["movimentos", "Movimentos"], ["visao", "Carteira hoje"], ["acoes", "Ações"], ["rf", "Renda fixa"], ["global", "Global"]],
 };
-const PERIODOS = [["3m", "3 meses"], ["6m", "6 meses"], ["12m", "12 meses"], ["ano", "Este ano"], ["24m", "24 meses"], ["tudo", "Tudo"], ["per", "De… até…"]];
+const PERIODOS = [["1m", "1 mês"], ["3m", "3 meses"], ["6m", "6 meses"], ["12m", "12 meses"], ["ano", "Este ano"], ["24m", "24 meses"], ["tudo", "Tudo"], ["per", "De… até…"]];
 const F = Object.assign({
-  c: { per: "12m", de: null, ate: null, cats: [], tipo: "tudo", q: "", ordem: "valor", ver: 40 },
+  c: { per: "1m", mes: null, v094: true, de: null, ate: null, cats: [], tipo: "tudo", q: "", ordem: "valor", ver: 40 },
   i: { per: "24m", de: null, ate: null, classe: "tudo", tipoAtivo: "todos", q: "", mov: "neg", vendidos: true },
 }, ler("explorar:filtros") || {});
-const salvar = () => gravar("explorar:filtros", { c: { ...F.c, ver: 40 }, i: F.i });
+// v0.9.4: o cartão abre na última fatura (1 mês); filtros salvos antes disso passam a esse padrão uma vez.
+if (!F.c.v094) Object.assign(F.c, { per: "1m", mes: null, v094: true });
+// Busca, categoria, tipo e fatura escolhida valem só nesta sessão: salvos, o app reabria com o total filtrado
+// sem aviso ou numa fatura antiga. O período (1 mês, 3 meses...) e a ordenação continuam salvos.
+Object.assign(F.c, { q: "", cats: [], tipo: "tudo", mes: null }); F.i.q = "";
+const salvar = () => gravar("explorar:filtros", { c: { ...F.c, q: "", cats: [], tipo: "tudo", mes: null, ver: 40 }, i: { ...F.i, q: "" } });
 
 export function renderExplorar(el, sub, irSub) {
   const [lado0, s0] = String(sub || "c-gastos").split("-");
@@ -56,6 +61,7 @@ function periodo(meses, f) {
   if (!meses.length) return [null, null];
   const ult = meses[meses.length - 1], prim = meses[0];
   const n = { "3m": 3, "6m": 6, "12m": 12, "24m": 24 }[f.per];
+  if (f.per === "1m") { const m = f.mes && meses.includes(f.mes) ? f.mes : ult; return [m, m]; }
   if (n) return [meses[Math.max(0, meses.length - n)], ult];
   if (f.per === "ano") { const a = ult.slice(0, 4); return [meses.find((m) => m.startsWith(a)) || ult, ult]; }
   if (f.per === "per") {
@@ -65,7 +71,10 @@ function periodo(meses, f) {
   return [prim, ult];
 }
 function filtroPeriodo(meses, f, de, ate) {
-  return `${chips("per", PERIODOS.map(([k, r]) => ({ k, rot: r })), f.per)}
+  return `${chips("per", PERIODOS.filter(([k]) => k !== "1m" || f === F.c).map(([k, r]) => ({ k, rot: r })), f.per)}
+    ${f.per === "1m" ? `<div class="periodo-custom">
+      <label>Fatura <select id="per-mes">${meses.slice().reverse().map((m) => `<option value="${m}" ${m === de ? "selected" : ""}>${mesLongo(m)}</option>`).join("")}</select></label>
+    </div>` : ""}
     ${f.per === "per" ? `<div class="periodo-custom">
       <label>De <select id="per-de">${meses.map((m) => `<option value="${m}" ${m === de ? "selected" : ""}>${mesCurto(m)}</option>`).join("")}</select></label>
       <label>Até <select id="per-ate">${meses.map((m) => `<option value="${m}" ${m === ate ? "selected" : ""}>${mesCurto(m)}</option>`).join("")}</select></label>
@@ -73,6 +82,7 @@ function filtroPeriodo(meses, f, de, ate) {
 }
 function ligarPeriodo(el, f, re) {
   ligar(el, "per", (k) => { f.per = k; salvar(); re(); });
+  $("#per-mes", el)?.addEventListener("change", (ev) => { f.mes = ev.target.value; salvar(); re(); });
   $("#per-de", el)?.addEventListener("change", (ev) => { f.de = ev.target.value; salvar(); re(); });
   $("#per-ate", el)?.addEventListener("change", (ev) => { f.ate = ev.target.value; salvar(); re(); });
 }
@@ -145,7 +155,7 @@ function telaGastos(el, re) {
       <div class="lista">${ordenar(sel, f.ordem).slice(0, f.ver).map((x) => `<div class="cel"><div class="principal"><div class="t">${esc(x.t)}</div><div class="d">${esc(dataBr(x.d))} · ${esc(x.c)}${x.m !== (x.d || "").slice(0, 7) ? ` · fatura ${esc(mesCurto(x.m))}` : ""}</div></div><div class="direita num ${x.v < 0 ? "pos" : ""}">${brlC(x.v)}</div></div>`).join("") || `<div class="cel"><div class="principal"><div class="d">Nada com esses filtros.</div></div></div>`}</div>
       ${sel.length > f.ver ? `<button class="btn-texto" id="ver-mais">Mostrar mais ${Math.min(80, sel.length - f.ver)} de ${sel.length - f.ver}</button>` : ""}
     </section>
-    <p class="rodape-secao">Categorias pela taxonomia do pipeline do cartão (a mesma do JSON do report). O report do Cowork pode separar pontuais e reclassificar com o que você confirmou; aqui é a regra automática, lançamento por lançamento, de ${noPer.length} faturas.</p>`;
+    <p class="rodape-secao">Categorias pela taxonomia do pipeline do cartão (a mesma do JSON do report). O report do Cowork pode separar pontuais e reclassificar com o que você confirmou; aqui é a regra automática, lançamento por lançamento, de ${noPer.length} ${noPer.length === 1 ? "fatura" : "faturas"}.</p>`;
 
   ligarPeriodo(el, f, re);
   ligarBusca(el, "q-cartao", f, re);

@@ -3,7 +3,8 @@
 // Seção nativa do report do cartão: sai sozinha das faturas lidas do Drive, sem depender do Cowork.
 // Leitura de data viz (docs/DATAVIZ_BENCHMARK.md): ranking por custo, total na manchete com o recorte dito
 // ("por mês", "por ano", "% da meta"), selo só onde há evidência (uso medido, reajuste, cobrança dupla).
-import { esc, brl, brlC, brlK, mesCurto, mesLongo, estado } from "./core.js";
+import { esc, brl, brlC, brlK, brlMil, mesCurto, mesLongo, somaMeses, estado } from "./core.js";
+import { metaDe } from "./cartao.js";
 
 const PARC = /parcela\s+\d+\s*\/\s*\d+/i;
 const IOF = /^iof de (?:volta de )?"?(.+?)"?$/i;
@@ -141,7 +142,7 @@ export const secaoAssinaturas = {
     const e = estado.faces.cartao.edicao;
     const r = detectarAssinaturas(estado.historicoCartao, e?.edicao);
     if (!r || !r.ativas.length) { el.innerHTML = `<div class="estado-face"><b>Nenhuma assinatura encontrada</b>As assinaturas saem das faturas lidas do Drive. Toque em atualizar para buscar.</div>`; return; }
-    const meta = e?.meta?.valor || null;
+    const meta = e?.meta ? metaDe(e, somaMeses(e.edicao, 1)) : null;
     const tipos = ORDEM_TIPO.filter((t) => r.ativas.some((a) => a.tipo === t));
     const rever = r.ativas.filter((a) => a.duplas || a.uso?.nivel === "nada" || a.uso?.nivel === "pouco");
     const max = Math.max(...r.ativas.map((a) => a.custo));
@@ -150,7 +151,7 @@ export const secaoAssinaturas = {
       <div class="card heroi">
         <div class="rotulo">Assinaturas na fatura de ${esc(mesLongo(r.ref))}</div>
         <div class="valor num">${brlC(r.total)}<span class="insight-per"> por mês</span></div>
-        <div class="delta num" style="color:var(--label-2)">${brlK(r.total * 12)} por ano · ${r.ativas.length} ativas${meta ? ` · ${Math.round((r.total / meta) * 100)}% da meta de ${brlK(meta)}` : ""}</div>
+        <div class="delta num" style="color:var(--label-2)">${brlK(r.total * 12)} por ano · ${r.ativas.length} ativas${meta ? ` · ${Math.round((r.total / meta) * 100)}% da meta de ${brlMil(meta)}` : ""}</div>
       </div>
       ${rever.length ? `<div class="callout warn"><b>Para rever: ${esc(rever.map((a) => `${a.nome} (${a.duplas ? `${a.cobrancas} cobranças em ${mesCurto(a.mes)}` : a.uso.nivel === "nada" ? "sem uso" : "pouco uso"})`).join(", "))}.</b> ${rever.length === 1 ? "Custa" : "Somam"} ${brlC(somaRever)}/mês, ${brlK(somaRever * 12)} por ano.</div>` : ""}
       ${tipos.map((t) => { const xs = r.ativas.filter((a) => a.tipo === t); return `

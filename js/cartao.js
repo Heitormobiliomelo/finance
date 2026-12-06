@@ -3,7 +3,7 @@
 // v0.6: a meta deixa de ser um número fixo. Você define a meta do próximo mês; ela vale até ser mudada
 // (meta volante) e cada mês é julgado contra a meta que valia para ele. O plano (R$ 10 mil) e o piso
 // estrutural (R$ 8 mil) ficam como referências para ir comprimindo.
-import { $, $$, esc, brl, brlD, brlK, pctAbs, clsGasto, mesCurto, mesLongo, mesNome, ICONE, abrirSheet, estado, ler, gravar, somaMeses, difMeses, salvarConfig } from "./core.js";
+import { $, $$, esc, brl, brlD, brlK, brlMil, pctAbs, clsGasto, mesCurto, mesLongo, mesNome, ICONE, abrirSheet, estado, ler, gravar, somaMeses, difMeses, salvarConfig } from "./core.js";
 import { barras, kEixo } from "./charts.js";
 import { bullet } from "./viz.js";
 import { chips, segCard, ligar, ligarIr, ranking, capsulas, metricas, callout, acaoLinha, anel } from "./ui.js";
@@ -35,6 +35,12 @@ export function metasCartao(e) {
   const cfg = estado.config.metas || {};
   return { plano: e.meta.valor, prazo: e.meta.prazo, piso: e.meta.ref_estrutural ?? null, mensal: cfg.mensal || {} };
 }
+/** Piso estrutural do plano em vigor: a proporção piso/plano do report aplicada à meta atual, em múltiplos de R$ 50. */
+export function pisoDe(e, metaAtual) {
+  const { plano, piso } = metasCartao(e);
+  if (!piso || !plano) return null;
+  return Math.round((metaAtual * (piso / plano)) / 50) * 50;
+}
 /** Meta que valia para o mês: a última definida até ele; antes de qualquer definição, a do plano. */
 export function metaDe(e, ym) {
   const { plano, mensal } = metasCartao(e);
@@ -57,6 +63,41 @@ function definirMeta(e, ym, valor) {
 }
 
 const fechados = (e) => (e.serie || []).filter((s) => s.status === "fechado");
+
+/** Comprometido por fatura futura (v0.9.4). O report traz as parcelas calculadas no fechamento de e.edicao; o que
+ *  entrou depois (faturas fechadas mais novas no histórico e a fatura aberta do Open Finance) soma por cima:
+ *  compra parcelada nova ("Parcela 1/N") distribui as parcelas seguintes nos meses à frente, e o lançado na
+ *  própria fatura (à vista + primeira parcela) já conta para ela. Parcela de compra antiga (n > 1) não soma de
+ *  novo: já está na cauda do report. Retorna [{ mes, valor, parcelas, lancado, aberta, fechada }] para mês > edição. */
+export function compromissos(e) {
+  const base = new Map((e.parcelas_futuras || []).map((p) => [p.mes, p.valor || 0]));
+  const novas = new Map(), lanc = new Map();
+  const h = estado.historicoCartao || {};
+  const fontes = Object.keys(h).filter((m) => m > e.edicao && h[m]?.l?.length).sort()
+    .map((m) => ({ mes: m, l: h[m].l.map((x) => [x[1], x[2]]), fechada: true }));
+  for (const a of estado.pluggy?.aberta || []) {
+    if (a?.mes > e.edicao && Array.isArray(a.linhas) && !fontes.some((f) => f.mes === a.mes)) fontes.push({ mes: a.mes, l: a.linhas.map((x) => [x[1], x[2]]), fechada: false });
+  }
+  for (const f of fontes.sort((a, b) => a.mes.localeCompare(b.mes))) {
+    let g = 0;
+    for (const [t, v0] of f.l) {
+      const v = +v0 || 0, tt = String(t || "");
+      if (/^pagamento recebido/i.test(tt)) continue;
+      const m = tt.match(/parcela\s+(\d+)\s*\/\s*(\d+)/i);
+      if (m && +m[1] > 1) continue;
+      g += v;
+      if (m && +m[1] === 1) for (let k = 1; k < +m[2]; k++) { const mm = somaMeses(f.mes, k); novas.set(mm, (novas.get(mm) || 0) + v); }
+    }
+    lanc.set(f.mes, { g, fechada: f.fechada });
+  }
+  const meses = [...new Set([...base.keys(), ...novas.keys(), ...lanc.keys()])].filter((m) => m > e.edicao).sort();
+  return meses.map((mes) => {
+    const parcelas = (base.get(mes) || 0) + (novas.get(mes) || 0), l = lanc.get(mes);
+    return { mes, parcelas: Math.round(parcelas), lancado: l ? Math.round(l.g) : 0, valor: Math.round(parcelas + (l ? l.g : 0)), aberta: !!l && !l.fechada, fechada: !!l?.fechada };
+  });
+}
+/** Comprometido de um mês (0 se nada). */
+export const comprometido = (e, ym) => compromissos(e).find((p) => p.mes === ym) || { mes: ym, parcelas: 0, lancado: 0, valor: 0, aberta: false, fechada: false };
 /** Barra empilhada parcelas + novo, com a parte acima da meta separada em vermelho. */
 export function partesMeta(parc, novo, meta) {
   const exc = meta != null ? Math.max(0, parc + novo - meta) : 0, excNovo = Math.min(exc, novo);
@@ -187,7 +228,7 @@ export function telaMes(el, e) {
 /** Linha de ação para a meta do próximo mês, no Mês e no Agora. */
 function acaoLinhaMeta(e, prox) {
   const meta = metaDe(e, prox), desde = desdeDe(e, prox);
-  const parc = (e.parcelas_futuras || []).find((p) => p.mes === prox)?.valor || 0;
+  const parc = comprometido(e, prox).valor;
   return `<div class="card" style="margin-top:12px">${acaoLinha({
     titulo: `Meta de ${mesCurto(prox)}: ${brl(meta)}`,
     texto: `${desde ? `Definida por você (vale desde ${mesCurto(desde)}).` : "Ainda é a meta do plano."} ${brl(parc)} já contratados; sobram ${brl(Math.max(0, meta - parc))} para gasto novo.`,
@@ -253,21 +294,28 @@ const selOrc = { janela: 12 };
 export function telaOrcamento(el, e) {
   const prox = proximoMes(e), metasCfg = metasCartao(e);
   const meta = metaDe(e, prox), desde = desdeDe(e, prox);
-  const parc = (e.parcelas_futuras || []).find((p) => p.mes === prox)?.valor || 0;
+  const cp = comprometido(e, prox), parc = cp.valor;
   const fech = fechados(e), ult12 = fech.slice(-12);
   const consumoMedio = ult12.reduce((a, s) => a + consumoNovo(s), 0) / (ult12.length || 1);
-  const livre = Math.max(0, meta - parc), corte = Math.max(0, consumoMedio - livre);
+  // Livre = o que ainda cabe agora; corte = gasto novo esperado no mês (média, ou o já lançado se for maior) contra a meta menos as parcelas.
+  const cabe = Math.max(0, meta - cp.parcelas), livre = Math.max(0, meta - parc), corte = Math.max(0, Math.max(consumoMedio, cp.lancado) - cabe);
+  const jaGasto = cp.lancado ? ` Já foram ${brl(cp.lancado)} na fatura aberta; restam ${brl(livre)}.` : "";
   const linhas = (selOrc.janela ? fech.slice(-selOrc.janela) : fech).map((s) => motivosMes(e, s.mes));
   const ating = linhas.filter((m) => m.atingiu).length;
   // Sequência atual (a partir do mês mais recente)
   let seq = 0; for (let i = linhas.length - 1; i >= 0 && linhas[i].atingiu === linhas[linhas.length - 1].atingiu; i--) seq++;
   const ultimaAtingiu = linhas[linhas.length - 1]?.atingiu;
+  // v0.9.4: o plano é a meta em vigor (a que você definiu por último, ou a do report antes disso) e vale para
+  // todos os meses à frente; o piso acompanha o plano na mesma proporção do plano original (R$ 8 mil / R$ 10 mil).
+  const piso = pisoDe(e, meta);
+  // Rótulo exato: R$ 9.750 vira "R$ 9,75 mil", não "R$ 9,8 mil" (o chip tem de dizer o valor que aplica).
+  const mil = brlMil;
   const presets = [
-    { k: "manter", rot: "Manter", v: meta },
+    { k: "plano", rot: `Plano ${mil(meta)}`, v: meta, ativo: true },
     { k: "m5", rot: "−5%", v: Math.round((meta * 0.95) / 50) * 50 },
     { k: "m10", rot: "−10%", v: Math.round((meta * 0.9) / 50) * 50 },
-    { k: "plano", rot: `Plano ${brlK(metasCfg.plano)}`, v: metasCfg.plano },
-    ...(metasCfg.piso ? [{ k: "piso", rot: `Piso ${brlK(metasCfg.piso)}`, v: metasCfg.piso }] : []),
+    ...(piso && piso < meta ? [{ k: "piso", rot: `Piso ${mil(piso)}`, v: piso }] : []),
+    ...(metasCfg.plano !== meta ? [{ k: "orig", rot: `Report ${mil(metasCfg.plano)}`, v: metasCfg.plano }] : []),
   ];
 
   el.innerHTML = `
@@ -279,16 +327,16 @@ export function telaOrcamento(el, e) {
         <button class="passo-btn" data-passo="250" aria-label="Aumentar R$ 250">+</button>
       </div>
       <div class="delta" style="color:var(--label-2)">${desde ? `Definida por você em ${mesCurto(desde)}; vale até você mudar.` : prazoVencido(e) ? `Meta do plano (${brl(metasCfg.plano)}); o prazo de ${mesCurto(metasCfg.prazo)} terminou. Defina a de ${mesCurto(prox)}.` : `Meta do plano (${brl(metasCfg.plano)} até ${mesCurto(metasCfg.prazo)}). Ajuste para ir comprimindo.`}</div>
-      <div class="chips-linha">${presets.map((p) => `<button class="chip-btn ${p.v === meta && p.k !== "manter" ? "ativo" : ""}" data-preset="${p.v}">${esc(p.rot)}</button>`).join("")}</div>
+      <div class="chips-linha">${presets.map((p) => `<button class="chip-btn ${p.ativo ? "ativo" : ""}" data-preset="${p.v}" ${p.ativo ? 'aria-pressed="true"' : ""}>${esc(p.rot)}</button>`).join("")}</div>
       <div class="ponte num">
-        <div><span>Já contratado</span><b>${brl(parc)}</b></div>
+        <div><span>${cp.lancado ? "Gasto + parcelas" : "Já contratado"}</span><b>${brl(parc)}</b></div>
         <div><span>Livre p/ novo</span><b class="pos">${brl(livre)}</b></div>
         <div><span>Corte vs média</span><b class="${corte > 0 ? "neg" : "pos"}">${corte > 0 ? brl(corte) : "nenhum"}</b></div>
       </div>
     </div>
     ${corte > 0
-      ? `<div class="card" style="margin-top:12px">${acaoLinha({ titulo: `Cortar ${brl(corte)} do gasto novo (${pctAbs((corte / consumoMedio) * 100)})`, texto: `Seu gasto novo médio é ${brl(consumoMedio)}/mês. Para caber em ${brl(meta)} em ${mesCurto(prox)}, o gasto novo precisa ficar em ${brl(livre)}.`, botao: "Simular", ir: "cartao", sub: "simular" })}</div>`
-      : callout("A meta cabe no ritmo atual.", `O gasto novo médio (${brl(consumoMedio)}) já cabe nos ${brl(livre)} livres. Dá para comprimir mais.`, "bom")}
+      ? `<div class="card" style="margin-top:12px">${acaoLinha({ titulo: `Cortar ${brl(corte)} do gasto novo (${pctAbs((corte / consumoMedio) * 100)})`, texto: `Seu gasto novo médio é ${brl(consumoMedio)}/mês. Para caber em ${brl(meta)} em ${mesCurto(prox)}, o gasto novo do mês precisa ficar em ${brl(cabe)}.${jaGasto}`, botao: "Simular", ir: "cartao", sub: "simular" })}</div>`
+      : callout("A meta cabe no ritmo atual.", `O gasto novo médio (${brl(consumoMedio)}) cabe nos ${brl(cabe)} que a meta deixa depois das parcelas.${jaGasto} Dá para comprimir mais.`, "bom")}
 
     <section class="secao">
       <div class="secao-cab"><h2>Placar</h2>${segCard("sel-jan", [["12", "12m"], ["0", "Tudo"]], String(selOrc.janela))}</div>
@@ -306,7 +354,7 @@ export function telaOrcamento(el, e) {
         <div class="leitura" id="l-orc"></div>
         <div class="legenda">${LEG_META}</div>
       </div>
-      <p class="rodape-secao num">${linhas.length ? `Vermelho é o que passou da meta: ${brl(linhas.reduce((a, m) => a + Math.max(0, m.gap), 0))} somados em ${linhas.length - ating} ${linhas.length - ating === 1 ? "mês" : "meses"}.` : ""} A última barra é a próxima fatura: só o que já está contratado.</p>
+      <p class="rodape-secao num">${linhas.length ? `Vermelho é o que passou da meta: ${brl(linhas.reduce((a, m) => a + Math.max(0, m.gap), 0))} somados em ${linhas.length - ating} ${linhas.length - ating === 1 ? "mês" : "meses"}.` : ""} A última barra é a próxima fatura: só o que já está contratado${cp.lancado ? " e o já lançado na fatura aberta" : ""}.</p>
     </section>
 
     <section class="secao">
@@ -329,11 +377,11 @@ export function telaOrcamento(el, e) {
 
   // Gráfico: meses fechados + o próximo mês (só o que já está contratado), meta em degraus.
   const itens = linhas.map((m) => ({ mes: m.ym, novo: m.novo, parc: m.parc, meta: m.meta, fechado: true }))
-    .concat([{ mes: prox, novo: 0, parc, meta, fechado: false }]);
+    .concat([{ mes: prox, novo: cp.lancado, parc: cp.parcelas, meta, fechado: false }]);
   const n = itens.length;
   barras($("#g-orc", el), itens.map((x) => ({ rotulo: mesCurto(x.mes), estilo: x.fechado ? "cheia" : "projecao", partes: partesMeta(x.parc, x.novo, x.meta) })), {
     metasItens: itens.map((x) => x.meta), metaRotulo: "meta", fmtEixo: kEixo, aria: "Fatura de cada mês contra a meta daquele mês",
-    rotuloSel: (i) => (itens[i].fechado ? rotGap(itens[i].parc + itens[i].novo, itens[i].meta) : `${brlK(Math.max(0, itens[i].meta - itens[i].parc))} livres`),
+    rotuloSel: (i) => (itens[i].fechado ? rotGap(itens[i].parc + itens[i].novo, itens[i].meta) : `${brlK(Math.max(0, itens[i].meta - itens[i].parc - itens[i].novo))} livres`),
     classeRotulo: (i) => (itens[i].parc + itens[i].novo > itens[i].meta ? "neg" : "pos"), rotuloAcimaDe: (i) => itens[i].meta,
     marcarRotulos: n > 14 ? [0, Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1] : [0, Math.floor((n - 1) / 2), n - 1],
     selecionado: Math.max(0, n - 2),
@@ -341,7 +389,7 @@ export function telaOrcamento(el, e) {
       const x = itens[i], t = x.parc + x.novo;
       $("#l-orc", el).innerHTML = x.fechado
         ? `<div class="quando">${mesLongo(x.mes)}</div><div class="linhas num"><span><b>${brl(t)}</b></span><span>meta ${brl(x.meta)}</span><span class="${clsGasto(t - x.meta)}">${t > x.meta ? `passou ${brl(t - x.meta)}` : `folga ${brl(x.meta - t)}`}</span></div>`
-        : `<div class="quando">${mesLongo(x.mes)} · próxima fatura</div><div class="linhas num"><span><b>${brl(x.parc)}</b> já contratados</span><span>meta ${brl(x.meta)}</span><span class="pos">${brl(Math.max(0, x.meta - x.parc))} livres</span></div>`;
+        : `<div class="quando">${mesLongo(x.mes)} · próxima fatura</div><div class="linhas num"><span><b>${brl(x.parc + x.novo)}</b> ${x.novo ? `(${brl(x.novo)} já gastos + ${brl(x.parc)} em parcelas)` : "já contratados"}</span><span>meta ${brl(x.meta)}</span><span class="pos">${brl(Math.max(0, x.meta - x.parc - x.novo))} livres</span></div>`;
     },
   });
 }
@@ -353,11 +401,11 @@ const selParc = { filtro: "ate", todos: false };
 
 export function telaParcelas(el, e) {
   const hz = horizonte(e);
-  const fut = e.parcelas_futuras || [];
+  const fut = compromissos(e);
   const janelaMeta = fut.filter((p) => p.mes > e.edicao && p.mes <= hz);
-  const ini = janelaMeta.reduce((a, p) => (!a || p.valor > a.valor ? p : a), null) || fut[0];
+  const ini = janelaMeta.reduce((a, p) => (!a || p.parcelas > a.parcelas ? p : a), null) || fut[0];
   const fimAno = fut.find((p) => p.mes === hz);
-  const libera = ini && fimAno ? ini.valor - fimAno.valor : null;
+  const libera = ini && fimAno ? ini.parcelas - fimAno.parcelas : null;
   const prox = fut.find((p) => p.mes > e.edicao) || null;
   const metaProx = metaDe(e, prox?.mes || proximoMes(e));
   const grupos = {};
@@ -377,15 +425,15 @@ export function telaParcelas(el, e) {
 
   el.innerHTML = `
     <div class="card heroi">
-      <div class="rotulo">Já contratado para ${mesCurto(prox?.mes || proximoMes(e))}</div>
+      <div class="rotulo">${prox?.lancado ? "Já gasto e contratado" : "Já contratado"} para ${mesCurto(prox?.mes || proximoMes(e))}</div>
       <div class="valor num">${prox ? brl(prox.valor) : brl(0)}</div>
       <div class="delta num"><span class="pos">${brl(Math.max(0, metaProx - (prox?.valor || 0)))}</span> <span style="color:var(--label-2)">livres para gasto novo dentro da meta de ${brl(metaProx)}</span></div>
-      ${libera > 0 ? `<div class="delta num" style="color:var(--label-2);margin-top:4px">Parcelas caem do pico de ${brl(ini.valor)} em ${mesNome(ini.mes)} para ${brl(fimAno.valor)} em ${mesNome(fimAno.mes)}: libera ${brl(libera)}/mês.</div>` : ""}
+      ${libera > 0 ? `<div class="delta num" style="color:var(--label-2);margin-top:4px">Parcelas caem do pico de ${brl(ini.parcelas)} em ${mesNome(ini.mes)} para ${brl(fimAno.parcelas)} em ${mesNome(fimAno.mes)}: libera ${brl(libera)}/mês.</div>` : ""}
       <div class="grafico" id="g-cauda"></div>
       <div class="leitura" id="l-cauda"></div>
-      <div class="legenda"><span><i class="hachura" style="--c:var(--serie-neutra)"></i>Já contratado</span><span><i style="background:var(--bom-soft);box-shadow:inset 0 0 0 1px var(--bom)"></i>Livre até a meta</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div>
+      <div class="legenda"><span><i class="hachura" style="--c:var(--serie-neutra)"></i>Já contratado</span>${fut.some((p) => p.lancado) ? `<span><i style="background:var(--serie-1)"></i>Já lançado</span>` : ""}<span><i style="background:var(--bom-soft);box-shadow:inset 0 0 0 1px var(--bom)"></i>Livre até a meta</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div>
     </div>
-    ${callout("A folga só vira redução", "se não virar consumo novo. Faturas futuras trazem só o que já foi parcelado: não são projeção de gasto.", "tint")}
+    ${callout("A folga só vira redução", "se não virar consumo novo. Faturas futuras trazem só o que já foi parcelado: não são projeção de gasto. Aqui entra toda parcela que vai cair na fatura, inclusive as de compras pontuais; a cauda do report do Cowork é a recorrente, sem elas, por isso fica menor.", "tint")}
 
     <section class="secao">
       <div class="secao-cab"><h2>Parcelamentos</h2><span class="acessorio">${nCompras} compras · ${rec.length} lojas</span></div>
@@ -411,13 +459,13 @@ export function telaParcelas(el, e) {
   $("#parc-mais", el)?.addEventListener("click", () => { selParc.todos = !selParc.todos; telaParcelas(el, e); });
   ligarIr(el);
   if (!fut.length) { $("#g-cauda", el).innerHTML = `<p class="rodape-secao" style="margin:8px 0 0">Nenhuma parcela futura contratada.</p>`; return; }
-  barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.valor, cor: p.mes <= hz ? CORES.rigida : "var(--label-3)", padrao: "hachura" }, { v: Math.max(0, metaDe(e, p.mes) - p.valor), cor: "var(--bom-soft)" }] })), {
+  barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.parcelas, cor: p.mes <= hz ? CORES.rigida : "var(--label-3)", padrao: "hachura" }, ...(p.lancado ? [{ v: p.lancado, cor: CORES.novo }] : []), { v: Math.max(0, metaDe(e, p.mes) - p.valor), cor: "var(--bom-soft)" }] })), {
     fmtEixo: kEixo, altura: 170, aria: "Parcelas já contratadas por fatura futura, contra a meta de cada mês",
     metasItens: fut.map((p) => metaDe(e, p.mes)), metaRotulo: "meta",
     rotuloSel: (i) => `${brlK(Math.max(0, metaDe(e, fut[i].mes) - fut[i].valor))} livres`, classeRotulo: () => "pos",
     marcarRotulos: fut.map((_, i) => i).filter((i) => i % 2 === 0),
     selecionado: Math.max(0, fut.indexOf(fimAno ?? fut[0])),
-    aoSelecionar: (i) => { const mt = metaDe(e, fut[i].mes); $("#l-cauda", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(fut[i].mes)}</div><div class="linhas num"><span><b>${brl(fut[i].valor)}</b> já contratados</span><span style="color:var(--label-2)">${brl(Math.max(0, mt - fut[i].valor))} livres na meta de ${brl(mt)}</span></div>`; },
+    aoSelecionar: (i) => { const mt = metaDe(e, fut[i].mes); $("#l-cauda", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(fut[i].mes)}</div><div class="linhas num"><span><b>${brl(fut[i].valor)}</b> ${fut[i].lancado ? `já comprometidos (${brl(fut[i].lancado)} lançados na fatura${fut[i].aberta ? " aberta" : ""} + ${brl(fut[i].parcelas)} em parcelas)` : "já contratados"}</span><span style="color:var(--label-2)">${brl(Math.max(0, mt - fut[i].valor))} livres na meta de ${brl(mt)}</span></div>`; },
   });
 }
 
@@ -440,8 +488,10 @@ export function projecaoPlano(e) {
   const salvo = ler(`cartao:plano:${e.edicao}`) || {};
   const consumo = fixo + cats.reduce((s, c) => s + (salvo[c.nome] ?? c.media_12m), 0);
   const mes = proximoMes(e);
-  const parc = (e.parcelas_futuras || []).find((p) => p.mes === mes)?.valor || 0;
-  return { mes, total: consumo + parc, consumo, parc, meta: metaDe(e, mes), ajustado: Object.keys(salvo).length > 0 };
+  const cp = comprometido(e, mes), parc = cp.parcelas;
+  // Fatura já aberta: o gasto novo do mês é o maior entre o projetado e o já lançado nela.
+  const novo = Math.max(consumo, cp.lancado);
+  return { mes, total: novo + parc, consumo: novo, parc, lancado: cp.lancado, meta: metaDe(e, mes), ajustado: Object.keys(salvo).length > 0 };
 }
 
 export function telaSimular(el, e) {
@@ -450,7 +500,7 @@ export function telaSimular(el, e) {
   const salvo = ler(chave) || {};
   const val = Object.fromEntries(cats.map((c) => [c.nome, salvo[c.nome] ?? c.media_12m]));
   const preAtivo = cats.every((c) => Math.abs(val[c.nome] - c.media_12m) < 50) ? "media" : cats.every((c) => val[c.nome] === c.teto) ? "teto" : null;
-  const contratadas = Object.fromEntries((e.parcelas_futuras || []).map((p) => [p.mes, p.valor]));
+  const comp = Object.fromEntries(compromissos(e).map((p) => [p.mes, p]));
   const meses = [];
   for (let m = proximoMes(e), i = 0; i < 4; m = somaMeses(m, 1), i++) meses.push(m);
   const alvo = meses[0];                              // o herói é o próximo mês, contra a meta dele
@@ -470,7 +520,7 @@ export function telaSimular(el, e) {
       </div>
     </div>
     <div id="pl-acao"></div>
-    <p class="rodape-secao">"Cabe na meta" é o máximo de gasto novo em ${mesCurto(alvo)} que ainda fecha em ${brl(metaAlvo)}, dadas as parcelas já contratadas. A meta vem da aba Orçamento.</p>
+    <p class="rodape-secao">"Cabe na meta" é o máximo de gasto novo em ${mesCurto(alvo)} que ainda fecha em ${brl(metaAlvo)}, dadas as parcelas já contratadas.${comp[alvo]?.lancado ? ` Desse total, ${brl(comp[alvo].lancado)} já foram gastos na fatura aberta: sobram ${brl(Math.max(0, metaAlvo - comp[alvo].valor))}.` : ""} A meta vem da aba Orçamento.</p>
 
     <section class="secao">
       <div class="secao-cab"><h2>Próximos meses</h2><span class="acessorio">simulação</span></div>
@@ -495,7 +545,7 @@ export function telaSimular(el, e) {
   let sel = 0;
   const calc = () => {
     const consumo = fixo + cats.reduce((s, c) => s + val[c.nome], 0);
-    return { consumo, proj: meses.map((m) => ({ mes: m, parc: contratadas[m] || 0, novo: consumo, meta: metaDe(e, m) })) };
+    return { consumo, proj: meses.map((m) => ({ mes: m, parc: comp[m]?.parcelas || 0, novo: Math.max(consumo, comp[m]?.lancado || 0), meta: metaDe(e, m) })) };
   };
   const atualizar = (redesenhar = true) => {
     const { consumo, proj } = calc();
@@ -504,7 +554,7 @@ export function telaSimular(el, e) {
     $("#pl-valor", el).textContent = brl(total);
     $("#pl-delta", el).innerHTML = `<span class="${clsGasto(total - e.fatura.media_12m)}">${brlD(total - e.fatura.media_12m)}</span> <span style="color:var(--label-2)">vs média 12m</span>`;
     $("#pl-bullet", el).innerHTML = bullet({ valor: total, meta: metaAlvo, fmt: brl, rotuloMeta: `Meta de ${mesCurto(alvo)}:` });
-    $("#pl-consumo", el).textContent = brl(consumo);
+    $("#pl-consumo", el).textContent = brl(fim.novo);
     const eco = consumoBase - consumo;
     $("#pl-eco", el).innerHTML = `<span class="${eco > 0 ? "pos" : eco < 0 ? "neg" : ""}">${brl(eco)}</span>`;
     $("#pl-teto", el).textContent = brl(Math.max(0, metaAlvo - fim.parc));

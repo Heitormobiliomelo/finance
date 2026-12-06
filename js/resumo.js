@@ -3,12 +3,12 @@
 // "Placar do Time": cards com seletor interno, alertas com "Ver", faixa da semana.
 // v0.4 (menos carga): título do tile é a própria ação; dois indicadores acionáveis; alertas top 3;
 // sobe e desce saiu daqui (foi para as faces).
-import { $, esc, brl, brlD, brlK, pct, pp, cls, clsGasto, n1, mesCurto, mesLongo, somaMeses, ICONE, estado, atraso, CFG, edicaoEsperada, FACES } from "./core.js";
+import { $, esc, brl, brlD, brlK, brlMil, pct, pp, cls, clsGasto, n1, mesCurto, mesLongo, somaMeses, ICONE, estado, atraso, CFG, edicaoEsperada, FACES } from "./core.js";
 import { sparkline, barras, kEixo } from "./charts.js";
 import { bullet } from "./viz.js";
 import { chips, segCard, ligar, anel, brief, semana, alerta } from "./ui.js";
 import { faixa } from "./investimentos.js";
-import { projecaoPlano, metaDe, proximoMes, horizonte } from "./cartao.js";
+import { projecaoPlano, metaDe, proximoMes, horizonte, compromissos } from "./cartao.js";
 import { situacao, estadoPluggy, confirmarEnvio, blocoNubank, ligarNubank } from "./dados.js";
 import { ultimoReport } from "./report.js";
 import { proximaTarefa } from "./tarefas.js";
@@ -125,7 +125,7 @@ function cardCartao(st) {
       <div class="tile-corpo" style="margin-top:0">
         <div><div class="rotulo">${sel.cartao === "mes" ? "Fatura fechada" : "Média de 12 meses"}</div>
           <div class="valor num" style="font:600 calc(28px * var(--esc))/calc(34px * var(--esc)) var(--font-rounded)">${brl(valor)}</div>
-          <div class="linha num"><span class="${clsGasto(gap)}">${brlD(gap)}</span> vs meta de ${brlK(meta)}${sel.cartao === "12m" ? ` · ${acima} de ${fech.length} acima` : ""}</div>
+          <div class="linha num"><span class="${clsGasto(gap)}">${brlD(gap)}</span> vs meta de ${brlMil(meta)}${sel.cartao === "12m" ? ` · ${acima} de ${fech.length} acima` : ""}</div>
           ${varAnt != null ? `<div class="linha num"><span class="${clsGasto(varAnt)}">${varAnt > 0 ? "▲" : "▼"} ${Math.round(Math.abs(varAnt) * 100)}%</span> vs ${mesCurto(somaMeses(e.edicao, -1))}</div>` : ""}</div>
         ${sparkline(fech.map((s) => s.fatura), { ref: meta, cor: "var(--face-cartao)" })}
       </div>
@@ -167,13 +167,13 @@ function miniCards(c, i) {
   const ec = c.edicao;
   if (ec) {
     const pr = projecaoPlano(ec), gap = pr.total - pr.meta;
-    out.push(mini("cartao", "simular", `${mesLongo(pr.mes).split(" ")[0].replace(/^./, (x) => x.toUpperCase())} projetado`, brl(pr.total), `${gap > 0 ? brl(gap) + " acima" : brl(-gap) + " abaixo"} da meta de ${brlK(pr.meta)}${pr.ajustado ? " · seu plano" : " · na média"}`, gap > 0 ? "neg" : "pos"));
-    const fut = ec.parcelas_futuras || [];
+    out.push(mini("cartao", "simular", `${mesLongo(pr.mes).split(" ")[0].replace(/^./, (x) => x.toUpperCase())} projetado`, brl(pr.total), `${gap > 0 ? brl(gap) + " acima" : brl(-gap) + " abaixo"} da meta de ${brlMil(pr.meta)}${pr.ajustado ? " · seu plano" : " · na média"}`, gap > 0 ? "neg" : "pos"));
+    const fut = compromissos(ec);
     const hz = horizonte(ec), jan = fut.filter((p) => p.mes > ec.edicao && p.mes <= hz);
-    const pico = jan.reduce((a, p) => (!a || p.valor > a.valor ? p : a), null), fim = fut.find((p) => p.mes === hz);
+    const pico = jan.reduce((a, p) => (!a || p.parcelas > a.parcelas ? p : a), null), fim = fut.find((p) => p.mes === hz);
     const proxFat = fut.find((p) => p.mes > ec.edicao);
-    if (proxFat) out.push(mini("cartao", "parcelas", `Livre em ${mesCurto(proxFat.mes)}`, brl(Math.max(0, metaDe(ec, proxFat.mes) - proxFat.valor)), `para gasto novo; ${brl(proxFat.valor)} já contratados`, "pos"));
-    else if (pico && fim) out.push(mini("cartao", "parcelas", `Libera até ${mesCurto(hz)}`, brl(pico.valor - fim.valor), "por mês, se não virar consumo"));
+    if (proxFat) out.push(mini("cartao", "parcelas", `Livre em ${mesCurto(proxFat.mes)}`, brl(Math.max(0, metaDe(ec, proxFat.mes) - proxFat.valor)), `para gasto novo; ${brl(proxFat.valor)} ${proxFat.lancado ? "já gastos ou contratados" : "já contratados"}`, "pos"));
+    else if (pico && fim) out.push(mini("cartao", "parcelas", `Libera até ${mesCurto(hz)}`, brl(pico.parcelas - fim.parcelas), "por mês, se não virar consumo"));
   }
   return out.join("");
 }

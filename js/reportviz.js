@@ -9,7 +9,7 @@
 import { $, esc, brl, brlK, brlD, pct, pctAbs, pp, n1, mesCurto, estado } from "./core.js";
 import { barras, linhas, kEixo } from "./charts.js";
 import { bullet, halteres, divergente, cascata, concentracao, submerso } from "./viz.js";
-import { metaDe, partesMeta, rotGap } from "./cartao.js";
+import { metaDe, partesMeta, rotGap, compromissos } from "./cartao.js";
 import { exposicao, premissas } from "./investimentos.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -220,16 +220,18 @@ function cartaoCategorias(e, inserir) {
 }
 function cartaoTrajetoria(e, el, inserir) {
   const ano = e.edicao.slice(0, 4);
-  const its = (e.serie || []).filter((s) => s.mes.startsWith(ano) && (s.status === "fechado" || s.mes > e.edicao));
+  const comp = Object.fromEntries(compromissos(e).map((p) => [p.mes, p]));
+  const its = (e.serie || []).filter((s) => s.mes.startsWith(ano) && (s.status === "fechado" || s.mes > e.edicao))
+    .map((s) => (s.status === "fechado" || !comp[s.mes] ? s : { ...s, parcelas_contratadas: comp[s.mes].parcelas, lancado: comp[s.mes].lancado, fatura: comp[s.mes].valor }));
   if (its.length < 3) return;
   const fech = its.filter((s) => s.status === "fechado"), acima = fech.filter((s) => s.fatura > metaDe(e, s.mes));
-  const b = bloco({ titulo: `Fatura contra a meta, ${ano}`, sub: `${acima.length} de ${fech.length} meses acima da meta; vermelho é o que passou. As barras tracejadas à direita são só o já contratado.`,
+  const b = bloco({ titulo: `Fatura contra a meta, ${ano}`, sub: `${acima.length} de ${fech.length} meses acima da meta; vermelho é o que passou. ${its.filter((s) => s.status !== "fechado").length === 1 ? "A barra tracejada à direita é" : "As barras tracejadas à direita são"} só o já contratado${its.some((s) => s.lancado) ? " e o já lançado na fatura aberta" : ""}.`,
     html: `<div class="grafico"></div><div class="legenda"><span><i class="hachura" style="--c:var(--serie-neutra)"></i>Parcelas antigas</span><span><i style="background:var(--serie-1)"></i>Gasto novo</span><span><i style="background:var(--ruim)"></i>Acima da meta</span></div>` });
   const desenhar = (x) => barras($(".grafico", x), its.map((s) => ({ rotulo: mesCurto(s.mes).slice(0, 3), estilo: s.status === "fechado" ? "cheia" : "projecao",
-    partes: s.status === "fechado" ? partesMeta(s.parcelas_contratadas || 0, Math.max(0, s.fatura - (s.parcelas_contratadas || 0)), metaDe(e, s.mes)) : [{ v: s.parcelas_contratadas || s.fatura, cor: "var(--serie-neutra)" }] })), {
+    partes: s.status === "fechado" ? partesMeta(s.parcelas_contratadas || 0, Math.max(0, s.fatura - (s.parcelas_contratadas || 0)), metaDe(e, s.mes)) : [{ v: s.parcelas_contratadas || 0, cor: "var(--serie-neutra)" }, ...(s.lancado ? [{ v: s.lancado, cor: "var(--serie-1)" }] : [])] })), {
     metasItens: its.map((s) => metaDe(e, s.mes)), metaRotulo: "meta", fmtEixo: kEixo, altura: 190, aria: `Fatura de cada mês de ${ano} contra a meta`,
     marcarRotulos: its.map((_, i) => i).filter((i) => i % 2 === 0 || i === its.length - 1), selecionado: Math.max(0, its.findIndex((s) => s.mes === e.edicao)),
-    rotuloSel: (i) => (its[i].status === "fechado" ? rotGap(its[i].fatura, metaDe(e, its[i].mes)) : `${brlK(its[i].fatura)} contratados`),
+    rotuloSel: (i) => (its[i].status === "fechado" ? rotGap(its[i].fatura, metaDe(e, its[i].mes)) : `${brlK(its[i].fatura)} ${its[i].lancado ? "comprometidos" : "contratados"}`),
     classeRotulo: (i) => (its[i].status === "fechado" ? (its[i].fatura > metaDe(e, its[i].mes) ? "neg" : "pos") : ""), rotuloAcimaDe: (i) => metaDe(e, its[i].mes),
   });
   // O original do Cowork traz a base recorrente, que o app não tem: o bloco entra acima e o original fica à vista.
@@ -237,19 +239,20 @@ function cartaoTrajetoria(e, el, inserir) {
   desenhar(b);
 }
 function cartaoCauda(e, el, inserir) {
-  const fut = (e.parcelas_futuras || []).filter((p) => p.mes > e.edicao).slice(0, 12);
+  const fut = compromissos(e).slice(0, 12);
   if (!fut.length) return;
   // Trava de consistência: se o gráfico do Cowork existe e os valores dele não batem com os do app, vale o report.
   const orig = [...el.querySelectorAll(".rsvg svg text")].map((t) => valorBR(t.textContent)).filter((v) => v != null && v > 0);
   const bate = (v) => orig.some((o) => Math.abs(o - v) <= Math.max(2, v * 0.01));
-  if (orig.length && !fut.slice(0, 3).every((p) => bate(p.valor))) return;
-  const b = bloco({ titulo: "Parcelas já contratadas contra a meta", sub: `Próxima fatura: ${brlK(fut[0].valor)} já contratados, ${brlK(Math.max(0, metaDe(e, fut[0].mes) - fut[0].valor))} livres para gasto novo. Hachurado = contratado; verde = livre até a meta.`,
+  if (orig.length && !fut.slice(0, 3).every((p) => bate(p.parcelas))) return;
+  const l0 = fut[0].lancado ? ` (${brlK(fut[0].lancado)} já lançados na fatura aberta)` : "";
+  const b = bloco({ titulo: "Parcelas já contratadas contra a meta", sub: `Próxima fatura: ${brlK(fut[0].valor)} já comprometidos${l0}, ${brlK(Math.max(0, metaDe(e, fut[0].mes) - fut[0].valor))} livres para gasto novo. Hachurado = contratado; azul = já lançado; verde = livre até a meta.`,
     html: `<div class="grafico"></div>` });
   if (!trocarPrimeiroSvg(el, b)) inserir(b);
-  barras($(".grafico", b), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.valor, cor: "var(--serie-neutra)", padrao: "hachura" }, { v: Math.max(0, metaDe(e, p.mes) - p.valor), cor: "var(--bom-soft)" }] })), {
+  barras($(".grafico", b), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.parcelas, cor: "var(--serie-neutra)", padrao: "hachura" }, ...(p.lancado ? [{ v: p.lancado, cor: "var(--serie-1)" }] : []), { v: Math.max(0, metaDe(e, p.mes) - p.valor), cor: "var(--bom-soft)" }] })), {
     metasItens: fut.map((p) => metaDe(e, p.mes)), metaRotulo: "meta", fmtEixo: kEixo, altura: 170, selecionado: 0, aria: "Parcelas contratadas por fatura futura, contra a meta",
     marcarRotulos: fut.length > 6 ? fut.map((_, i) => i).filter((i) => i % 2 === 0) : fut.map((_, i) => i),
-    rotuloSel: (i) => `${brlK(fut[i].valor)} contratados`,
+    rotuloSel: (i) => `${brlK(fut[i].valor)} ${fut[i].lancado ? "comprometidos" : "contratados"}`,
   });
 }
 function cartaoPlacar(e, inserir) {
