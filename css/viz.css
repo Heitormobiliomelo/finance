@@ -95,7 +95,7 @@
 .vz-calor-nota b { color: var(--label); }
 .vz-calor-rot { font: var(--t-caption1); color: var(--label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: center; }
 .vz-cel { height: 22px; border-radius: 3px; background: color-mix(in srgb, var(--serie-1) calc(var(--a) * 100%), var(--fill-3)); display: grid; place-items: center; }
-.vz-cel em { font: 600 calc(8.5px * var(--esc)) var(--font); font-style: normal; color: #fff; }
+.vz-cel em { font: 600 max(calc(8.5px * var(--esc)), 8.5px) var(--font); font-style: normal; color: #fff; }
 .vz-calor-tot { height: 22px; align-self: center; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding-left: 4px; }
 .vz-calor-tot i { display: block; height: 4px; border-radius: 2px; background: var(--serie-neutra); }
 .vz-calor-tot.max i { background: var(--label-2); }

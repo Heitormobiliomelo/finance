@@ -18,6 +18,7 @@
 
   /* Tamanho do texto escolhido pelos botões A- / A+ da barra (1 = padrão). */
   --esc: 1;
+  /* Texto pequeno (≤13px) tem piso absoluto de 10px: nos passos 72% e 78% não fica ilegível e a hierarquia não se inverte (v0.9.6). */
 
   /* Escala Dynamic Type (tamanho padrão "Large"): tamanho / entrelinha */
   --t-large-title: 600 calc(34px * var(--esc))/calc(41px * var(--esc)) var(--font-display);
@@ -28,9 +29,9 @@
   --t-body:        400 calc(17px * var(--esc))/calc(22px * var(--esc)) var(--font);
   --t-callout:     400 calc(16px * var(--esc))/calc(21px * var(--esc)) var(--font);
   --t-subhead:     400 calc(15px * var(--esc))/calc(20px * var(--esc)) var(--font);
-  --t-footnote:    400 calc(13px * var(--esc))/calc(18px * var(--esc)) var(--font);
-  --t-caption1:    400 calc(12px * var(--esc))/calc(16px * var(--esc)) var(--font);
-  --t-caption2:    400 calc(11px * var(--esc))/calc(13px * var(--esc)) var(--font);
+  --t-footnote:    400 max(calc(13px * var(--esc)), 10px)/max(calc(18px * var(--esc)), 14px) var(--font);
+  --t-caption1:    400 max(calc(12px * var(--esc)), 10px)/max(calc(16px * var(--esc)), 13.5px) var(--font);
+  --t-caption2:    400 max(calc(11px * var(--esc)), 10px)/max(calc(13px * var(--esc)), 12px) var(--font);
   --t-hero:        600 calc(40px * var(--esc))/calc(46px * var(--esc)) var(--font-rounded);   /* número herói (Wallet / Health) */
   --t-metric:      600 calc(22px * var(--esc))/calc(28px * var(--esc)) var(--font-rounded);   /* métricas de apoio */
 

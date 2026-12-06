@@ -15,7 +15,7 @@
   -webkit-backdrop-filter: blur(18px) saturate(180%); backdrop-filter: blur(18px) saturate(180%);
 }
 .rpt { font: var(--t-callout); color: var(--label); overflow-wrap: anywhere; }
-.rpt-kicker { font: 600 calc(12px * var(--esc))/calc(16px * var(--esc)) var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--label-2); margin: 4px 4px 6px; }
+.rpt-kicker { font: 600 max(calc(12px * var(--esc)), 10px)/calc(16px * var(--esc)) var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--label-2); margin: 4px 4px 6px; }
 .rpt-h1 { font: var(--t-title2); letter-spacing: -.01em; margin: 0 4px 12px; text-wrap: balance; }
 .rpt-h2 { font: var(--t-title3); margin: 4px 4px 14px; display: flex; align-items: baseline; gap: 10px; text-wrap: balance; }
 .rpt-num {
@@ -23,7 +23,7 @@
   background: var(--tint-soft); color: var(--tint); font: 600 calc(14px * var(--esc))/1 var(--font-rounded); transform: translateY(-2px);
 }
 .rpt-capa { margin-bottom: 20px; }
-.rpt-sumario-t { font: 600 calc(13px * var(--esc))/calc(18px * var(--esc)) var(--font); color: var(--label-2); margin: 20px 4px 8px; }
+.rpt-sumario-t { font: 600 max(calc(13px * var(--esc)), 10px)/calc(18px * var(--esc)) var(--font); color: var(--label-2); margin: 20px 4px 8px; }
 .rpt-sumario-t + .lista .cel .t { white-space: normal; }
 .rpt-p { margin: 0 4px 14px; color: var(--label-2); }
 .rpt-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
@@ -54,7 +54,7 @@
 .r-grid2, .r-grid3, .r-grid4 { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
 .r-grid2, .r-grid3 { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
 .r-grid2 > *, .r-grid3 > *, .r-grid4 > * { margin-top: 0 !important; min-width: 0; }
-.r-kpi .r-lab, .r-lab { font: 600 calc(12px * var(--esc))/calc(16px * var(--esc)) var(--font); color: var(--label-2); letter-spacing: .02em; }
+.r-kpi .r-lab, .r-lab { font: 600 max(calc(12px * var(--esc)), 10px)/calc(16px * var(--esc)) var(--font); color: var(--label-2); letter-spacing: .02em; }
 .r-kpi .r-big, .r-big { font: var(--t-metric); font-variant-numeric: tabular-nums; margin: 4px 0 2px; }
 .r-kpi .r-fo, .r-fo { font: var(--t-footnote); color: var(--label-2); }
 /* No cartão, subir gasto é ruim e cair é bom. */
@@ -63,8 +63,8 @@
 .r-cat { font-weight: 500; }
 .r-note { font: var(--t-footnote); color: var(--label-2); margin-top: 10px; }
 .r-sub { color: var(--label-2); }
-.r-tag { display: inline-block; font: 600 calc(10px * var(--esc))/calc(14px * var(--esc)) var(--font); letter-spacing: .05em; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; background: var(--fill-3); color: var(--label-2); }
-.r-pill { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--r-pill); font: 600 calc(12px * var(--esc))/1 var(--font); white-space: nowrap; background: var(--fill-3); color: var(--label-2); }
+.r-tag { display: inline-block; font: 600 max(calc(10px * var(--esc)), 10px)/calc(14px * var(--esc)) var(--font); letter-spacing: .05em; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; background: var(--fill-3); color: var(--label-2); }
+.r-pill { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--r-pill); font: 600 max(calc(12px * var(--esc)), 10px)/1 var(--font); white-space: nowrap; background: var(--fill-3); color: var(--label-2); }
 .r-p-g { background: color-mix(in srgb, var(--bom) 16%, transparent); color: var(--bom-ink); }
 .r-p-r { background: color-mix(in srgb, var(--ruim) 16%, transparent); color: var(--ruim-ink); }
 .r-p-a { background: color-mix(in srgb, var(--alerta) 18%, transparent); color: var(--alerta-ink); }
@@ -80,15 +80,15 @@ ol.r-act { list-style: none; padding: 0; counter-reset: a; display: grid; gap: 1
 ol.r-act > li { margin: 0 !important; position: relative; background: var(--bg-2); border-radius: var(--r-cell); padding: 12px 16px 12px 50px; }
 ol.r-act > li::before {
   counter-increment: a; content: counter(a); position: absolute; left: 14px; top: 12px; width: 24px; height: 24px;
-  border-radius: 7px; background: var(--tint); color: #fff; font: 600 calc(13px * var(--esc))/calc(24px * var(--esc)) var(--font-rounded); text-align: center;
+  border-radius: 7px; background: var(--tint); color: #fff; font: 600 max(calc(13px * var(--esc)), 10px)/calc(24px * var(--esc)) var(--font-rounded); text-align: center;
 }
-.r-imp { display: inline-block; margin-top: 6px; font: 600 calc(13px * var(--esc))/calc(18px * var(--esc)) var(--font); color: var(--bom-ink); }
+.r-imp { display: inline-block; margin-top: 6px; font: 600 max(calc(13px * var(--esc)), 10px)/calc(18px * var(--esc)) var(--font); color: var(--bom-ink); }
 
 /* Cores do Cowork traduzidas para papéis do tema */
 .rc-bom { color: var(--bom-ink); } .rc-ruim { color: var(--ruim-ink); } .rc-warn { color: var(--alerta-ink); }
 .rc-laranja { color: var(--orange-ink); } .rc-tint { color: var(--tint); } .rc-roxo { color: var(--purple); }
 .rc-sec { color: var(--label-2); }
-.rc-eyebrow { font-size: calc(12px * var(--esc)); letter-spacing: .06em; text-transform: uppercase; color: var(--label-2); font-weight: 600; }
+.rc-eyebrow { font-size: max(calc(12px * var(--esc)), 10px); letter-spacing: .06em; text-transform: uppercase; color: var(--label-2); font-weight: 600; }
 .rcx { border-left: 3px solid transparent; }
 .rcx-neutro { border-left-color: transparent; }
 .rcx-bom { border-left-color: var(--bom); background: var(--bom-soft); }
@@ -99,10 +99,19 @@ ol.r-act > li::before {
 .rcx[class*="rcx-"]:not(.rcx-neutro) { border-radius: 0 var(--r-cell) var(--r-cell) 0; }
 
 /* Tabelas: rolam dentro do próprio bloco, nunca a página */
-.rtab { overflow-x: auto; -webkit-overflow-scrolling: touch; background: var(--bg-2); border-radius: var(--r-cell); padding: 4px 14px; }
-.rcx .rtab, .r-card .rtab { background: transparent; padding: 0; }
-.rtab table { width: 100%; min-width: max-content; border-collapse: collapse; font: var(--t-subhead); font-variant-numeric: tabular-nums; }
-.rtab th { font: 600 calc(12px * var(--esc))/calc(16px * var(--esc)) var(--font); color: var(--label-2); text-align: left; padding: 10px 0 8px; border-bottom: .5px solid var(--separator); white-space: nowrap; }
+.rtab { overflow-x: auto; -webkit-overflow-scrolling: touch; background: var(--bg-2); border-radius: var(--r-cell); padding: 4px 14px 4px 0; --tab-pad: 14px; }
+.rcx .rtab, .r-card .rtab { background: transparent; padding: 0; --tab-pad: 0px; }
+/* v0.9.6: texto longo quebra em colunas de ~11em (antes ficava numa linha só e a tabela chegava a 3.000 px);
+   o resto não quebra, para número e rótulo curto ficarem inteiros. Bordas separadas: a coluna fixa leva a sua. */
+.rtab table { width: 100%; min-width: 100%; border-collapse: separate; border-spacing: 0; font: var(--t-subhead); font-variant-numeric: tabular-nums; }
+.rtab td { white-space: nowrap; }
+.rtab td.r-txt { white-space: normal; min-width: 11em; overflow-wrap: anywhere; }
+/* A 1ª coluna fica fixa ao rolar: quebra linha (no máximo uma palavra por linha, mínimo 7em) para não tomar
+   metade da tela do celular. */
+.rtab td:first-child, .rtab th:first-child { white-space: normal; min-width: 7em; overflow-wrap: break-word; }
+.rtab td.r-txt:first-child { min-width: 8em; }
+.rtab th:first-child, .rtab td:first-child { padding-left: var(--tab-pad); }
+.rtab th { font: 600 max(calc(12px * var(--esc)), 10px)/calc(16px * var(--esc)) var(--font); color: var(--label-2); text-align: left; padding: 10px 0 8px; border-bottom: .5px solid var(--separator); white-space: nowrap; }
 .rtab td { padding: 9px 0; border-bottom: .5px solid var(--separator); vertical-align: top; }
 .rtab tr:last-child td { border-bottom: 0; }
 .rtab td + td, .rtab th + th { padding-left: 16px; }
@@ -121,20 +130,20 @@ ol.r-act > li::before {
 }
 .r-card .rsvg, .rcx .rsvg { background: transparent; padding: 0; }
 .rsvg svg { display: block; width: 100%; height: auto; }
-.rsvg .axl { fill: var(--label-2); font-size: calc(11px * var(--esc)); font-family: var(--font); }
-.rsvg .vall { fill: var(--label); font-size: calc(11.5px * var(--esc)); font-weight: 600; font-family: var(--font); font-variant-numeric: tabular-nums; }
+.rsvg .axl { fill: var(--label-2); font-size: max(calc(11px * var(--esc)), 10px); font-family: var(--font); }
+.rsvg .vall { fill: var(--label); font-size: max(calc(11.5px * var(--esc)), 10px); font-weight: 600; font-family: var(--font); font-variant-numeric: tabular-nums; }
 
 /* ---------- Navbar e tab bar ---------- */
 .btn-nav { position: relative; }
 .btn-nav .badge {
   position: absolute; top: 4px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
-  background: var(--red); color: #fff; font: 600 calc(10px * var(--esc))/calc(16px * var(--esc)) var(--font); font-style: normal; text-align: center;
+  background: var(--red); color: #fff; font: 600 max(calc(10px * var(--esc)), 10px)/calc(16px * var(--esc)) var(--font); font-style: normal; text-align: center;
 }
 .btn-nav.ativo { background: var(--fill-3); }
 .tabbar .ponto { position: absolute; top: 8px; left: calc(50% + 9px); width: 8px; height: 8px; border-radius: 50%; background: var(--tint); box-shadow: 0 0 0 2px var(--bg-2); }
 .tabbar .ponto[hidden] { display: none; }
 .tabbar button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; padding-inline: 2px; }
-@media (max-width: 360px) { .tabbar button { font-size: calc(9px * var(--esc)); } }
+@media (max-width: 360px) { .tabbar button { font-size: max(calc(9px * var(--esc)), 9px); } }
 
 /* ---------- Agora: cartão de ação ---------- */
 .tile-texto { font: var(--t-callout); color: var(--tile-ink-2); margin: 4px 0 0; }
@@ -175,3 +184,27 @@ ol.r-act > li::before {
 .tile-linha:has(> span + b) { grid-template-columns: 1fr; gap: 2px; padding: 10px 12px; }
 .tile-linha > span { font: var(--t-footnote); color: var(--tile-ink-2); }
 .tile-linha > b { font: 600 calc(15px * var(--esc))/calc(20px * var(--esc)) var(--font); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ---------- Tabelas largas: 1ª coluna fixa (v0.9.6) ----------
+   Ao rolar de lado, a 1ª coluna (categoria, ativo, ação) fica parada; a sombra aparece quando há conteúdo
+   escondido embaixo dela, e o esmaecido à direita diz que ainda há colunas. O fundo da célula fixa repete o do
+   bloco (com o véu colorido do destaque, quando houver), para o que passa por baixo não aparecer. */
+:root { --tab-base: var(--bg-2); --tab-veu: transparent; }   /* no :root, e não no wrapper: senão o véu do bloco não chega à célula */
+.r-card .r-card, .rcx .rcx { --tab-veu: var(--fill-3); }
+.rcx-bom { --tab-veu: var(--bom-soft); }
+.rcx-ruim { --tab-veu: var(--ruim-soft); }
+.rcx-warn, .rcx-laranja { --tab-veu: var(--warn-soft); }
+.rcx-tint, .rcx-roxo { --tab-veu: var(--tint-soft); }
+/* O destaque colorido pinta o véu sobre o chão da página; dentro de um card, sobre o card. */
+.rcx-bom, .rcx-ruim, .rcx-warn, .rcx-laranja, .rcx-tint, .rcx-roxo { --tab-base: var(--bg); }
+.r-card :is(.rcx-bom, .rcx-ruim, .rcx-warn, .rcx-laranja, .rcx-tint, .rcx-roxo) { --tab-base: var(--bg-2); }
+.tabela th:first-child, .tabela td:first-child, .rtab th:first-child, .rtab td:first-child {
+  position: sticky; left: 0; z-index: 1;
+  background: linear-gradient(var(--tab-veu), var(--tab-veu)), var(--tab-base);
+}
+.tabela.rolou th:first-child, .tabela.rolou td:first-child, .rtab.rolou th:first-child, .rtab.rolou td:first-child {
+  box-shadow: inset -.5px 0 0 var(--separator), 8px 0 8px -8px rgba(0, 0, 0, .28);
+}
+/* Nota ou legenda dentro do wrapper não rola junto com as colunas. */
+.tabela > :not(table), .rtab > :not(table) { position: sticky; left: 0; }
+.tabela.rola:not(.fim), .rtab.rola:not(.fim) { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), rgba(0,0,0,.25)); mask-image: linear-gradient(to right, #000 calc(100% - 28px), rgba(0,0,0,.25)); }

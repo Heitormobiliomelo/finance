@@ -151,6 +151,13 @@ function limpar(raiz) {
     if (t.parentElement?.classList.contains("rtab") || t.parentElement?.closest("table")) return;
     const w = t.ownerDocument.createElement("div"); w.className = "rtab"; t.replaceWith(w); w.appendChild(t);
   });
+  // Coluna de texto longo (média acima de ~28 caracteres em alguma célula) quebra linha com largura mínima; as
+  // curtas e os números ficam inteiros. Sem isso a tabela ia a 3.000 px no celular, com frases numa linha só.
+  raiz.querySelectorAll(".rtab > table").forEach((t) => {
+    const linhas = [...t.rows], maior = [];
+    linhas.forEach((r) => { let j = 0; for (const c of r.cells) { if (c.colSpan === 1) maior[j] = Math.max(maior[j] || 0, c.textContent.trim().length); j += c.colSpan; } });
+    linhas.forEach((r) => { let j = 0; for (const c of r.cells) { if (c.colSpan === 1 && maior[j] > 28 && c.tagName === "TD") c.classList.add("r-txt"); j += c.colSpan; } });
+  });
   // Gráfico largo não encolhe até virar ilegível no celular: abaixo de ~72% da largura original, rola de lado.
   raiz.querySelectorAll("svg").forEach((s) => {
     const vw = +(s.getAttribute("viewBox") || "").split(/[\s,]+/)[2];

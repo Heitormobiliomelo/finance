@@ -102,6 +102,23 @@ function render() {
 }
 const semMovimento = matchMedia("(prefers-reduced-motion: reduce)");
 
+// ---------- Tabelas largas (v0.9.6) ----------
+// "rola": a tabela é mais larga que o bloco (esmaece a borda direita); "fim": já chegou ao fim; "rolou": saiu do
+// início (sombra na 1ª coluna fixa). Recalcula quando a tela muda (MutationObserver, uma vez por quadro), quando
+// a janela muda de tamanho e a cada rolagem lateral.
+const TABS = ".tabela, .rtab";
+function marcarTabela(w) {
+  const rola = w.scrollWidth > w.clientWidth + 1;
+  w.classList.toggle("rola", rola);
+  w.classList.toggle("fim", !rola || w.scrollLeft + w.clientWidth >= w.scrollWidth - 2);
+  w.classList.toggle("rolou", rola && w.scrollLeft > 2);
+}
+let quadroTabs = 0;
+const marcarTabelas = () => { if (quadroTabs) return; quadroTabs = requestAnimationFrame(() => { quadroTabs = 0; document.querySelectorAll(TABS).forEach(marcarTabela); }); };
+new MutationObserver(marcarTabelas).observe(document.body, { childList: true, subtree: true });
+addEventListener("resize", marcarTabelas);
+document.addEventListener("scroll", (ev) => { const w = ev.target; if (w instanceof Element && w.matches(TABS)) marcarTabela(w); }, { capture: true, passive: true });
+
 function badge() {
   // Ponto azul: report novo ainda não aberto.
   for (const f of FACES) { const r = ultimoReport(f), p = $(`#novo-${f}`); if (p) p.hidden = !(r && !r.lido); }
@@ -136,7 +153,7 @@ on("status", ({ txt, erro }) => toast(txt, erro));
 // ---------- Tamanho do texto ----------
 // Toda a tipografia do app é px × --esc (tokens e CSS); barra, tab bar e eixos dos gráficos ficam fixos.
 // Fica no aparelho fora do prefixo dos dados: sair da conta não desfaz a preferência de leitura.
-const ESCALAS = [0.85, 0.92, 1, 1.1, 1.2, 1.3];
+const ESCALAS = [0.72, 0.78, 0.85, 0.92, 1, 1.1, 1.2, 1.3];   // v0.9.6: dois passos menores para celular e tablet
 const CHAVE_FONTE = "financas.fonte";
 let nivelFonte = (() => { try { const i = ESCALAS.indexOf(+localStorage.getItem(CHAVE_FONTE)); return i < 0 ? ESCALAS.indexOf(1) : i; } catch { return ESCALAS.indexOf(1); } })();
 function aplicarFonte(avisar = false) {
@@ -146,6 +163,7 @@ function aplicarFonte(avisar = false) {
   $("#fonte-maior").disabled = nivelFonte === ESCALAS.length - 1;
   try { localStorage.setItem(CHAVE_FONTE, e); } catch { /* modo privado */ }
   if (avisar) toast(`Texto ${Math.round(e * 100)}%${e === 1 ? " (padrão)" : ""}`);
+  marcarTabelas();   // a largura das tabelas muda com o texto
 }
 const mudarFonte = (d) => { const n = Math.max(0, Math.min(ESCALAS.length - 1, nivelFonte + d)); if (n === nivelFonte) return; nivelFonte = n; aplicarFonte(true); };
 $("#fonte-menor").addEventListener("click", () => mudarFonte(-1));
