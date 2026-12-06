@@ -110,8 +110,10 @@
   --serie-neutra: rgba(120, 120, 128, .38);  /* parte rígida / comprometida */
 }
 
+/* Tema escuro: segue o sistema, a menos que o botão da barra tenha fixado um tema
+   (data-tema em <html>, aplicado por js/tema.js antes da primeira pintura). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-tema="claro"]) {
     --bg:            #000000;
     --bg-2:          #1C1C1E;
     --bg-3:          #2C2C2E;
@@ -155,6 +157,51 @@
     --serie-neutra: rgba(120, 120, 128, .5);
   }
 }
+:root[data-tema="escuro"] {
+  --bg:            #000000;
+  --bg-2:          #1C1C1E;
+  --bg-3:          #2C2C2E;
+  --label:         #FFFFFF;
+  --label-2:       rgba(235, 235, 245, .60);
+  --label-3:       rgba(235, 235, 245, .30);
+  --label-4:       rgba(235, 235, 245, .16);
+  --separator:     rgba(84, 84, 88, .65);
+  --fill:          rgba(120, 120, 128, .36);
+  --fill-2:        rgba(120, 120, 128, .32);
+  --fill-3:        rgba(118, 118, 128, .24);
+  --material:      rgba(30, 30, 30, .72);
+  --tile:          #1C1C1E;
+  --tile-2:        #2C2C2E;
+  --tint-soft:     rgba(10, 132, 255, .18);
+  --warn-soft:     rgba(255, 159, 10, .16);
+  --bom-soft:      rgba(48, 209, 88, .16);
+  --ruim-soft:     rgba(255, 69, 58, .16);
+  --glass:         rgba(44, 44, 46, .55);
+  --glass-borda:   rgba(255, 255, 255, .10);
+  --sombra:        0 8px 30px rgba(0, 0, 0, .5), 0 0 0 .5px rgba(255, 255, 255, .06);
+
+  --blue:   #0A84FF;
+  --green:  #30D158;
+  --red:    #FF453A;
+  --orange: #FF9F0A;
+  --yellow: #FFD60A;
+  --teal:   #40CBE0;
+  --indigo: #5E5CE6;
+  --purple: #BF5AF2;
+  --gray:   #8E8E93;
+  --green-ink:  #30D158;
+  --red-ink:    #FF6961;
+  --orange-ink: #FFB340;
+
+  --serie-1: #0A84FF;
+  --serie-2: #D17200;
+  --serie-3: #14A3B8;
+  --serie-4: #B76BF0;
+  --serie-bench-1: #98989D;
+  --serie-neutra: rgba(120, 120, 128, .5);
+}
+:root[data-tema="claro"] { color-scheme: light; }
+:root[data-tema="escuro"] { color-scheme: dark; }
 
 @media (prefers-reduced-motion: reduce) {
   :root { --dur: 0ms; }

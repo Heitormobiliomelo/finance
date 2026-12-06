@@ -12,6 +12,9 @@ body {
   -webkit-font-smoothing: antialiased; overscroll-behavior-y: contain;
 }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+/* Foco de teclado visível e na cor do app (o toque não mostra anel) */
+:is(button, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+.sheet:focus { outline: none; }
 a { color: var(--tint); text-decoration: none; }
 [hidden] { display: none !important; }
 .num { font-variant-numeric: tabular-nums; }
@@ -44,6 +47,7 @@ a { color: var(--tint); text-decoration: none; }
   color: var(--tint); font: 600 15px/1 var(--font);
 }
 .btn-fonte.maior { font-size: 21px; }
+.btn-tema svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .btn-fonte:active { background: var(--fill-3); }
 .btn-fonte:disabled { color: var(--label-3); cursor: default; background: none; }
 @media (max-width: 400px) {
@@ -51,6 +55,9 @@ a { color: var(--tint); text-decoration: none; }
   .navbar { padding-left: 6px; padding-right: 6px; }
   .navbar .acoes { gap: 0; }
   .navbar .btn-nav { width: 40px; }
+  /* com o botão de tema são 7 controles: o título rolado ("Investimentos") ainda cabe inteiro em 375px */
+  .navbar .btn-fonte { width: 32px; }
+  .navbar .titulo-inline { font-size: 16px; padding: 0 2px; }
 }
 .btn-nav {
   width: var(--toque); height: var(--toque); display: grid; place-items: center; border-radius: var(--r-pill);
@@ -89,9 +96,11 @@ main { padding: 0 var(--margem) calc(env(safe-area-inset-bottom) + 112px); max-w
   transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 .seg button[aria-selected="true"] { background: var(--bg-2); font-weight: 600; box-shadow: 0 3px 8px rgba(0,0,0,.12), 0 3px 1px rgba(0,0,0,.04); }
-@media (prefers-color-scheme: dark) { .seg button[aria-selected="true"] { background: #636366; } }
+@media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .seg button[aria-selected="true"] { background: #636366; } }
+:root[data-tema="escuro"] .seg button[aria-selected="true"] { background: #636366; }
 .seg.compacto { display: inline-grid; margin: 0; }
-.seg.compacto button { min-height: 28px; padding: 0 12px; }
+.seg.compacto button { min-height: 28px; padding: 0 12px; position: relative; }
+.seg.compacto button::after { content: ""; position: absolute; inset: -8px 0; }
 
 /* ---------- Card / tile ---------- */
 .card { background: var(--bg-2); border-radius: var(--r-card); padding: var(--s4); }
@@ -290,12 +299,14 @@ details.cel .mais b { display: block; color: var(--label); font: var(--t-footnot
   max-width: 720px; margin: 0 auto;
   background: var(--bg); border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 8px var(--margem) calc(env(safe-area-inset-bottom) + 24px);
   transform: translateY(100%); transition: transform var(--dur) var(--ease);
+  overscroll-behavior: contain;   /* rolar até o fim da sheet não arrasta a tela de trás */
 }
 .sheet.aberto { transform: none; }
 .sheet .pega { width: 36px; height: 5px; border-radius: 3px; background: var(--label-3); margin: 0 auto 10px; }
 .sheet .sheet-cab { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s3); }
 .sheet .sheet-cab h2 { font: var(--t-title3); margin: 0; }
-.sheet .fechar { width: 30px; height: 30px; border-radius: 50%; background: var(--fill-3); display: grid; place-items: center; color: var(--label-2); }
+.sheet .fechar { position: relative; width: 30px; height: 30px; border-radius: 50%; background: var(--fill-3); display: grid; place-items: center; color: var(--label-2); }
+.sheet .fechar::after { content: ""; position: absolute; inset: -7px; }   /* alvo de 44px, desenho de 30px */
 .sheet .fechar svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2.5; }
 
 /* ---------- Vazio / onboarding ---------- */

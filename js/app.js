@@ -49,6 +49,7 @@ document.body.innerHTML = `
     <div class="fonte" role="group" aria-label="Tamanho do texto">
       <button class="btn-fonte" id="fonte-menor" aria-label="Diminuir texto">A</button>
       <button class="btn-fonte maior" id="fonte-maior" aria-label="Aumentar texto">A</button>
+      <button class="btn-fonte btn-tema" id="btn-tema"></button>
     </div>
     <div class="titulo-inline" id="titulo-inline"></div>
     <div class="acoes">
@@ -146,6 +147,32 @@ const mudarFonte = (d) => { const n = Math.max(0, Math.min(ESCALAS.length - 1, n
 $("#fonte-menor").addEventListener("click", () => mudarFonte(-1));
 $("#fonte-maior").addEventListener("click", () => mudarFonte(+1));
 aplicarFonte();
+
+// ---------- Tema claro/escuro ----------
+// Sem escolha, segue o sistema. O botão mostra o tema para o qual vai (lua no claro, sol no escuro).
+// Escolher o mesmo tema do sistema apaga a escolha: o app volta a acompanhar o aparelho.
+const CHAVE_TEMA = "financas.tema";
+const mqEscuro = matchMedia("(prefers-color-scheme: dark)");
+const temaAtual = () => document.documentElement.dataset.tema || (mqEscuro.matches ? "escuro" : "claro");
+function pintarTema() {
+  const t = temaAtual(), b = $("#btn-tema"), escolhido = !!document.documentElement.dataset.tema;
+  b.innerHTML = t === "escuro" ? ICONE.sol : ICONE.lua;
+  b.setAttribute("aria-label", t === "escuro" ? "Usar tema claro" : "Usar tema escuro");
+  const cor = t === "escuro" ? "#000000" : "#F2F2F7";
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", escolhido ? cor : m.media.includes("dark") ? "#000000" : "#F2F2F7"));
+}
+$("#btn-tema").addEventListener("click", () => {
+  const novo = temaAtual() === "escuro" ? "claro" : "escuro";
+  const sistema = mqEscuro.matches ? "escuro" : "claro";
+  try {
+    if (novo === sistema) { delete document.documentElement.dataset.tema; localStorage.removeItem(CHAVE_TEMA); }
+    else { document.documentElement.dataset.tema = novo; localStorage.setItem(CHAVE_TEMA, novo); }
+  } catch { document.documentElement.dataset.tema = novo; }
+  pintarTema();
+  toast(`Tema ${novo}${novo === sistema ? " (igual ao do aparelho)" : ""}`);
+});
+mqEscuro.addEventListener("change", pintarTema);
+pintarTema();
 on("registro", badge);
 on("ir", ({ aba: a, sub }) => ir(a, { sub }));   // botões de ação de qualquer tela
 
@@ -217,8 +244,16 @@ $("#btn-atualizar").addEventListener("click", atualizar);
 $("#btn-dados").addEventListener("click", () => ir("dados"));
 $("#btn-tarefas").addEventListener("click", () => ir("tarefas"));
 $("#btn-ajustes").addEventListener("click", ajustes);
-window.addEventListener("popstate", () => { const [a, s] = lerHash(); ir(a, { historico: false, sub: s }); });
-window.addEventListener("scroll", () => $("#navbar").classList.toggle("rolou", scrollY > 36), { passive: true });
+// Voltar devolve a rolagem de onde a pessoa estava (como no iOS); ir para frente começa no topo.
+// A tela pode desenhar depois (report busca no Drive): tenta por até ~1,5 s até a página ter altura.
+const rolagem = new Map();
+window.addEventListener("popstate", () => {
+  const [a, s] = lerHash(); ir(a, { historico: false, sub: s });
+  const y = rolagem.get(location.hash) || 0; let n = 0;
+  const voltar = () => { if (document.documentElement.scrollHeight - innerHeight >= y - 4 || n++ > 30) window.scrollTo({ top: y }); else setTimeout(voltar, 50); };
+  if (y) requestAnimationFrame(voltar);
+});
+window.addEventListener("scroll", () => { $("#navbar").classList.toggle("rolou", scrollY > 36); rolagem.set(location.hash, scrollY); }, { passive: true });
 let rT = null;
 // Redesenha os gráficos na largura nova, mas nunca com o teclado aberto (no Android, o teclado também dispara resize).
 let larg = innerWidth;

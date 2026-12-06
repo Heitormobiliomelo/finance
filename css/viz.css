@@ -60,7 +60,7 @@
 .vz-div-trilho em { position: absolute; top: 3px; font: var(--t-caption1); font-weight: 600; font-style: normal; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Cascata */
-.vz-casc { display: grid; gap: 10px; }
+.vz-casc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .vz-casc-cab { display: flex; justify-content: space-between; gap: 10px; font: var(--t-subhead); }
 .vz-casc-cab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--label); }
 .vz-casc-cab b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -73,9 +73,9 @@
 .vz-casc-trilho s { position: absolute; top: 12px; height: 10px; border-left: 1px dashed var(--label-3); }
 
 /* Concentração: colchete sobre os maiores */
-.vz-conc { display: grid; gap: 8px; }
-.vz-conc-grupo { position: relative; display: grid; gap: 8px; padding: 26px 0 8px 12px; margin-left: -2px; border-left: 2px solid var(--alerta); border-radius: 0; }
-.vz-conc-chave { position: absolute; top: 2px; left: 12px; font: var(--t-footnote); font-weight: 600; color: var(--alerta-ink, var(--alerta)); }
+.vz-conc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.vz-conc-grupo { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 2px 0 8px 12px; margin-left: -2px; border-left: 2px solid var(--alerta); border-radius: 0; }
+.vz-conc-chave { margin-bottom: 2px; font: var(--t-footnote); font-weight: 600; color: var(--alerta-ink, var(--alerta)); }
 .vz-conc-l { display: grid; grid-template-columns: minmax(84px, 36%) 1fr auto; gap: 10px; align-items: center; }
 .vz-conc-l:not(.top) { padding-left: 12px; }
 .vz-conc-rot { font: var(--t-subhead); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

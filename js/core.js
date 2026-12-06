@@ -21,7 +21,8 @@ export const sinal = (v) => (v > 0 ? "+" : v < 0 ? "−" : "");
 /** R$ sem centavos: padrão do app (finance-driven, leitura rápida). */
 export const brl = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + nf0.format(Math.abs(v)));
 export const brlC = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + nf2.format(Math.abs(v)));
-export const brlK = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + nf1.format(Math.abs(v) / 1000).replace(/,0$/, "") + " mil");
+// Abaixo de R$ 1 mil, "R$ 0,2 mil" lê pior que "R$ 200": vira reais inteiros.
+export const brlK = (v) => (v == null ? ND : (v < 0 ? "−" : "") + "R$ " + (Math.abs(v) < 950 ? nf0.format(Math.round(Math.abs(v))) : nf1.format(Math.abs(v) / 1000).replace(/,0$/, "") + " mil"));
 export const brlD = (v) => (v == null ? ND : sinal(v) + "R$ " + nf0.format(Math.abs(v)));
 export const pct = (v, casas = 2) => (v == null ? ND : sinal(v) + (casas === 1 ? nf1 : casas === 0 ? nf0 : nf2).format(Math.abs(v)) + "%");
 export const pctAbs = (v, casas = 0) => (v == null ? ND : (casas === 1 ? nf1 : casas === 2 ? nf2 : nf0).format(v) + "%");
@@ -54,6 +55,8 @@ export const ICONE = {
   explorar: '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/><path d="M7.5 12.5v-2M10.5 12.5v-4M13.5 12.5v-3"/></svg>',
   estrategia: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8" fill="currentColor"/></svg>',
   tarefas: '<svg viewBox="0 0 24 24"><path d="M10 6.5h10M10 12h10M10 17.5h10"/><path d="M3.8 6.6l1.3 1.3 2.3-2.5M3.8 12.1l1.3 1.3 2.3-2.5M3.8 17.6l1.3 1.3 2.3-2.5"/></svg>',
+  lua: '<svg viewBox="0 0 24 24"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/></svg>',
+  sol: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5L7 7M17 17l1.5 1.5M5.5 18.5L7 17M17 7l1.5-1.5"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg>',
   fechar: '<svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg>',
 };
@@ -548,19 +551,45 @@ export function atraso(face) {
 }
 
 // ---------- Sheet (detalhe modal no padrão iOS) ----------
+// Cada sheet aberta empilha uma entrada no histórico: o "voltar" do Android (e do navegador) fecha a
+// sheet em vez de trocar a tela por baixo dela. Fechar pelo X/véu/arrasto desfaz essa entrada; enquanto
+// esse "voltar" interno não chega, gravações no histórico (ir para outra aba de dentro da sheet) esperam
+// na fila, para não caírem na entrada que está sendo removida. Este listener nasce antes do de app.js
+// (módulo importado primeiro) e, quando é dele, o evento não chega à navegação.
+const pilhaSheets = [];
+let popInterno = 0, filaHist = [], tPop = null;
+const _push = history.pushState.bind(history), _rep = history.replaceState.bind(history);
+const soltarFila = () => { popInterno = 0; clearTimeout(tPop); filaHist.splice(0).forEach(([f, a]) => f(...a)); };
+history.pushState = (...a) => (popInterno ? filaHist.push([_push, a]) : _push(...a));
+history.replaceState = (...a) => (popInterno ? filaHist.push([_rep, a]) : _rep(...a));
+window.addEventListener("popstate", (ev) => {
+  if (popInterno) { ev.stopImmediatePropagation(); if (--popInterno === 0) soltarFila(); return; }
+  if (pilhaSheets.length) { ev.stopImmediatePropagation(); pilhaSheets.at(-1)(true); }
+});
 export function abrirSheet(titulo, html, aoAbrir) {
   const veu = document.createElement("div"); veu.className = "veu";
   const sh = document.createElement("section"); sh.className = "sheet"; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-label", titulo);
   sh.innerHTML = `<div class="pega"></div><div class="sheet-cab"><h2>${esc(titulo)}</h2><button class="fechar" aria-label="Fechar">${ICONE.fechar}</button></div>${html}`;
   document.body.append(veu, sh);
-  const fechar = () => { veu.classList.remove("aberto"); sh.classList.remove("aberto"); setTimeout(() => { veu.remove(); sh.remove(); }, 300); document.removeEventListener("keydown", esc_); };
+  let aberta = true;
+  const origem = document.activeElement;
+  sh.tabIndex = -1;
+  const fechar = (peloVoltar = false) => {
+    if (!aberta) return; aberta = false;
+    if (origem?.isConnected) origem.focus({ preventScroll: true });
+    pilhaSheets.splice(pilhaSheets.indexOf(fechar), 1);
+    veu.classList.remove("aberto"); sh.classList.remove("aberto"); setTimeout(() => { veu.remove(); sh.remove(); }, 300); document.removeEventListener("keydown", esc_);
+    if (peloVoltar !== true) { popInterno++; clearTimeout(tPop); tPop = setTimeout(soltarFila, 800); history.back(); }
+  };
+  pilhaSheets.push(fechar);
+  history.pushState({ sheet: pilhaSheets.length }, "");   // pela fila: sheet aberta logo após fechar outra
   const esc_ = (ev) => { if (ev.key === "Escape") fechar(); };
-  veu.addEventListener("click", fechar); $(".fechar", sh).addEventListener("click", fechar);
+  veu.addEventListener("click", () => fechar()); $(".fechar", sh).addEventListener("click", () => fechar());
   document.addEventListener("keydown", esc_);
   // arrastar para baixo fecha
   let y0 = null;
   sh.addEventListener("touchstart", (ev) => { if (sh.scrollTop <= 0) y0 = ev.touches[0].clientY; }, { passive: true });
   sh.addEventListener("touchend", (ev) => { if (y0 != null && ev.changedTouches[0].clientY - y0 > 90) fechar(); y0 = null; });
-  requestAnimationFrame(() => { veu.classList.add("aberto"); sh.classList.add("aberto"); aoAbrir?.(sh); });
+  requestAnimationFrame(() => { veu.classList.add("aberto"); sh.classList.add("aberto"); aoAbrir?.(sh); if (!sh.contains(document.activeElement)) sh.focus({ preventScroll: true }); });
   return fechar;
 }

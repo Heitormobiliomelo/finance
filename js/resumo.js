@@ -260,11 +260,11 @@ function secaoIntegrada(c, i) {
     <div class="secao-cab"><h2>Cartão × carteira</h2>${segCard("sel-integ", [["valor", "R$"], ["pct", "%"]], sel.integ)}</div>
     <div class="card">
       <div class="eyebrow">Quanto o rendimento cobre</div>
-      <div class="insight num" style="margin-bottom:0">${Math.round(x.cobertura * 100)}% da fatura</div>
+      <div class="insight num" style="margin-bottom:0">${Math.round(x.cobertura * 100)}% da fatura <span class="insight-per">em ${x.meses.length} meses</span></div>
       <div class="ponte num" style="margin-top:12px;padding-top:12px">
         <div><span>Fatura média</span><b>${brlK(x.fatMed)}</b></div>
         <div><span>Rendimento médio</span><b>${brlK(x.rendMed)}</b></div>
-        <div><span>${x.fluxo < 0 ? "Saídas da B3" : "Aportes na B3"}</span><b class="${x.fluxo < 0 ? "neg" : ""}">${brlK(Math.abs(x.fluxo))}</b></div>
+        <div><span>${x.fluxo < 0 ? "Saídas da B3" : "Aportes na B3"} em ${x.meses.length}m</span><b class="${x.fluxo < 0 ? "neg" : ""}">${brlK(Math.abs(x.fluxo))}</b></div>
       </div>
       <div class="grafico" id="g-integ"></div>
       <div class="leitura" id="l-integ"></div>
