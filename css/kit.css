@@ -271,3 +271,11 @@ button.cel { width: 100%; text-align: left; }
 
 /* período do número-manchete ("8% da fatura em 12 meses"): o recorte não pode ficar implícito */
 .insight-per { font: var(--t-subhead); color: var(--label-2); font-weight: 400; letter-spacing: 0; }
+
+/* Assinaturas (v0.9.2): grupo com subtotal à direita; barra fina de custo relativo sob o detalhe */
+.assin-grupo { display: flex; justify-content: space-between; gap: 12px; }
+.assin-grupo .num { font-variant-numeric: tabular-nums; }
+.cel.assin .direita { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.cel.assin .direita b { font: var(--t-body); font-weight: 600; }
+.assin-barra { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--fill-3); max-width: 160px; }
+.assin-barra i { display: block; height: 100%; border-radius: 2px; background: var(--serie-1); }

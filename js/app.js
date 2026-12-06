@@ -10,13 +10,14 @@ import { renderReport } from "./report.js";
 import { renderExplorar } from "./explorar.js";
 import { renderEstrategia } from "./estrategia.js";
 import { secaoExecucao } from "./execucao.js";
+import { secaoAssinaturas } from "./assinaturas.js";
 import { renderTarefas, pendentesAgora } from "./tarefas.js";
 
 // v0.7: os reports (os mesmos do e-mail) moram nas abas Cartão e Investimentos, por seções; Explorar tem as
 // duas visões livres com filtros; Estratégia é o único lugar onde se decide algo. Execução vem da B3, sem confirmação.
 const ABAS = {
   resumo: { titulo: "Agora", icone: ICONE.resumo, render: (el) => renderResumo(el, (a, s) => ir(a, { sub: s })) },
-  cartao: { titulo: "Cartão", icone: ICONE.cartao, render: (el, sub, irSub) => renderReport(el, "cartao", { titulo: "Cartão", sub, irSub,
+  cartao: { titulo: "Cartão", icone: ICONE.cartao, render: (el, sub, irSub) => renderReport(el, "cartao", { titulo: "Cartão", sub, irSub, extra: [secaoAssinaturas],
     semReport: (x) => (estado.faces.cartao.edicao ? renderCartao(x, sub, irSub) : semFace(x, "cartao", "Cartão")) }) },
   investimentos: { titulo: "Investimentos", icone: ICONE.invest, render: (el, sub, irSub) => renderReport(el, "investimentos", { titulo: "Investimentos", sub, irSub, extra: [secaoExecucao],
     semReport: (x) => (estado.faces.investimentos.edicao ? renderInvest(x, sub, irSub) : semFace(x, "investimentos", "Investimentos")) }) },
