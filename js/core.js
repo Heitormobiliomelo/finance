@@ -41,6 +41,8 @@ export const mesNome = (am) => MESES[+am.split("-")[1] - 1];
 export const somaMeses = (am, n) => { const [a, m] = am.split("-").map(Number); const t = a * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
 export const difMeses = (a, b) => { const [y1, m1] = a.split("-").map(Number), [y2, m2] = b.split("-").map(Number); return (y2 - y1) * 12 + (m2 - m1); };
 export const hojeAm = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+/** Data de calendário ("2027-11-28" ou "2027-11-28T00:00:00Z") sem deslocar o dia pelo fuso: 28/11/2027. */
+export const dataDia = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
 export const dataCurta = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 
 // ---------- Ícones (traço único, estilo SF Symbols) ----------

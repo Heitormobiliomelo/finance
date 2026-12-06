@@ -30,7 +30,7 @@
 .rpt-pager .card { min-width: 0; text-align: left; padding: 12px 16px; min-height: 60px; }
 .rpt-pager .card.direita { text-align: right; grid-column: 2; }
 .rpt-pager .rotulo { font: var(--t-footnote); color: var(--label-2); }
-.rpt-pager .t { font: var(--t-headline); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rpt-pager .t { font: var(--t-headline); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 
 /* ---------- Conteúdo do report (r-*) ---------- */
 .rpt-secao > * + *, .rpt-capa > * + * { margin-top: 12px; }

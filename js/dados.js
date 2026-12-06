@@ -2,7 +2,7 @@
 // o que já está no Drive, o que falta, onde baixar e um botão para enviar. Depois, as checagens
 // que dá para fazer só com a nuvem (soma da fatura vs relatório, pagamento vs fatura anterior)
 // e as conexões diretas possíveis. Regra: pedir upload só do estritamente necessário.
-import { $, $$, esc, brl, brlD, mesCurto, mesLongo, somaMeses, difMeses, dataCurta, ICONE, CFG, DEMO, estado, abrirSheet,
+import { $, $$, esc, brl, brlD, mesCurto, mesLongo, somaMeses, difMeses, dataCurta, dataDia, ICONE, CFG, DEMO, estado, abrirSheet,
   emit, mesDoArquivo, identificarArquivo, enviarArquivo, resumirFatura, atualizarNuvem, edicaoEsperada } from "./core.js";
 import { anel, ligarIr, callout, chips, ligar } from "./ui.js";
 import { lerXlsx } from "./xlsx.js";
@@ -329,7 +329,7 @@ function sheetConexao(c) {
     <div class="card"><div class="ponte num" style="border:0;margin:0;padding:0">
       <div><span>Última sincronização</span><b>${dataCurta(p.em)}</b></div>
       <div><span>Conexões</span><b>${(p.itens || []).length}${(p.erros || []).length ? ` · ${p.erros.length} erro` : ""}</b></div>
-      <div><span>Consentimento</span><b>${ep.vence ? new Date(ep.vence).toLocaleDateString("pt-BR") : "n/d"}</b></div>
+      <div><span>Consentimento</span><b>${ep.vence ? dataDia(ep.vence) : "n/d"}</b></div>
     </div></div>
     ${(p.erros || []).length ? callout("Conexão com erro.", p.erros.map((e) => `${esc(e.item)}: ${esc(e.erro)}`).join("; ") + ". As outras seguiram normalmente; reconecte no Meu Pluggy se persistir.", "warn") : ""}
     ${ep.status === "parada" ? callout("Sem sincronizar há " + Math.round(ep.dias) + " dias.", "O mais comum é o PC ter ficado desligado ou a autorização do Google ter caído: no computador, toque em Religar autorização do Google (seção Fatura do Nubank). Se não for isso, confira a tarefa 'Financas - Open Finance' no Agendador do Windows.", "warn") : ""}

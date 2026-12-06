@@ -92,12 +92,15 @@ function render() {
   $$("#tabbar button").forEach((b) => b.setAttribute("aria-selected", b.dataset.aba === aba));
   $("#titulo-inline").textContent = ABAS[aba].titulo;
   const a = ABAS[aba];
-  tela.classList.remove("tela"); void tela.offsetWidth; tela.classList.add("tela");
   $("#btn-dados").classList.toggle("ativo", aba === "dados");
   $("#btn-tarefas").classList.toggle("ativo", aba === "tarefas");
   a.render(tela, subAba, irSub);
   badge();
+  // Entrada da tela pela Web Animations: reiniciar a animação de CSS exigia ler offsetWidth, o que forçava o
+  // layout da tela antiga inteira a cada troca (até ~200 ms num report longo).
+  if (!semMovimento.matches) tela.animate?.([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" });
 }
+const semMovimento = matchMedia("(prefers-reduced-motion: reduce)");
 
 function badge() {
   // Ponto azul: report novo ainda não aberto.
