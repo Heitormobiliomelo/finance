@@ -153,7 +153,7 @@ function sheetComo(f, el) {
 const ehCelular = () => matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
 export function blocoNubank(escuro = false) {
   const ep = estadoPluggy();
-  const situ = ep.status === "ativa" ? `Hoje o Open Finance está ativo (sincronizou ${dataCurta(ep.p.em)}): a fatura chega sozinha depois do dia 15.`
+  const situ = ep.status === "ativa" ? `Hoje o Open Finance está ativo (sincronizou ${dataCurta(ep.p.em)}): a fatura chega sozinha depois do dia ${CFG.ciclo.cartao.fechamento}.`
     : ep.status === "parada" ? `O Open Finance está parado há ${Math.round(ep.dias)} dias.`
     : ep.status === "erro" ? "O Open Finance teve erro na última sincronização." : "O Open Finance ainda não sincronizou.";
   const b1 = escuro ? "btn-acao" : "btn-primario", b2 = escuro ? "btn-acao" : "btn-secundario";
@@ -202,8 +202,17 @@ export async function confirmarEnvio(file, el) {
   if (existente) avisos.push(["warn", `${mesCurto(id.mes)} já está na nuvem (${esc(existente.name)}). Enviar substitui o conteúdo desse arquivo; o Drive guarda a versão anterior.`]);
   if (id.renomeado && !existente) avisos.push(["tint", `Vou salvar como ${esc(id.nome)} para manter o padrão da pasta.`]);
   if (resumo && resumo.n === 0) avisos.push(["neg", "O CSV não tem lançamentos."]);
-  // Fatura aberta: lançamentos depois do dia de fechamento do mês ainda não estão consolidados.
-  if (resumo && id.mes && resumo.ate && resumo.ate > `${id.mes}-${String(CFG.ciclo.cartao.fechamento).padStart(2, "0")}`) avisos.push(["warn", "Há lançamentos depois do dia 15: pode ser a fatura ainda aberta. Prefira a fatura fechada."]);
+  // Fatura aberta: o CSV de um mês cuja fatura ainda não fechou (ou com lançamento do dia do fechamento em diante)
+  // entraria incompleto no histórico como se fosse fechado. v0.9.5: confere também contra a fatura do Open Finance.
+  const fech = CFG.ciclo.cartao.fechamento;
+  if (resumo && id.mes) {
+    const [ya, ma] = id.mes.split("-").map(Number);
+    if (new Date() < new Date(ya, ma - 1, fech + 1)) avisos.push(["warn", `A fatura de ${mesCurto(id.mes)} só fecha no dia ${fech}: este CSV parece da fatura ainda aberta e entraria incompleto no histórico. Prefira a fatura fechada.`]);
+    else if (resumo.ate && resumo.ate >= `${id.mes}-${String(fech).padStart(2, "0")}`) avisos.push(["warn", `Há lançamentos do dia ${fech} em diante: pode ser a fatura do mês seguinte. Prefira a fatura fechada.`]);
+    const pf = (estado.pluggy?.faturas || []).find((x) => x.mes === id.mes)?.total_fatura;
+    if (pf != null) avisos.push(Math.abs(pf - resumo.total) <= 1 ? ["tint", `Confere com a fatura de ${mesCurto(id.mes)} do Nubank pelo Open Finance (${brl(pf)}).`]
+      : ["warn", `O total deste CSV (${brl(resumo.total)}) difere da fatura de ${mesCurto(id.mes)} do Nubank pelo Open Finance (${brl(pf)}). Confira se exportou a fatura certa.`]);
+  }
   const bloqueia = !id.fonte || !!ilegivel || (resumo && resumo.n === 0);
 
   const fechar = abrirSheet("Enviar para a nuvem", `

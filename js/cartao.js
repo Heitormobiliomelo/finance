@@ -52,6 +52,16 @@ function desdeDe(e, ym) {
   return Object.keys(mensal).filter((x) => x <= ym).sort().pop() || null;
 }
 export const proximoMes = (e) => somaMeses(e.edicao, 1);
+/** Mês da próxima fatura a julgar: o primeiro cuja fatura ainda não fechou. Quase sempre edição + 1; entre o
+ *  fechamento (dia 13) e o report do Cowork (dia 19) essa fatura já fechou (CSV no histórico ou "fechada, sem CSV"
+ *  no Open Finance) e a meta, o livre e a projeção passam para a seguinte (v0.9.5). */
+export function mesAlvo(e) {
+  let m = proximoMes(e);
+  const h = estado.historicoCartao || {};
+  const fechados = [...Object.keys(h).filter((x) => h[x]?.l?.length), ...(estado.pluggy?.aberta || []).filter((a) => a?.fechada && a.mes).map((a) => a.mes)].sort();
+  for (const x of fechados) if (x >= m) m = somaMeses(x, 1);
+  return m;
+}
 /** Horizonte das parcelas: o prazo do plano enquanto ele está à frente; vencido (a partir da fatura de dez/26),
  *  o fim do ano do próximo mês. Sem isso, em janeiro a lista "Até dez/26" ficaria vazia e o pico/libera sem referência. */
 export const horizonte = (e) => (e.meta.prazo > e.edicao ? e.meta.prazo : `${proximoMes(e).slice(0, 4)}-12`);
@@ -76,7 +86,7 @@ export function compromissos(e) {
   const fontes = Object.keys(h).filter((m) => m > e.edicao && h[m]?.l?.length).sort()
     .map((m) => ({ mes: m, l: h[m].l.map((x) => [x[1], x[2]]), fechada: true }));
   for (const a of estado.pluggy?.aberta || []) {
-    if (a?.mes > e.edicao && Array.isArray(a.linhas) && !fontes.some((f) => f.mes === a.mes)) fontes.push({ mes: a.mes, l: a.linhas.map((x) => [x[1], x[2]]), fechada: false });
+    if (a?.mes > e.edicao && Array.isArray(a.linhas) && !fontes.some((f) => f.mes === a.mes)) fontes.push({ mes: a.mes, l: a.linhas.map((x) => [x[1], x[2]]), fechada: !!a.fechada });
   }
   for (const f of fontes.sort((a, b) => a.mes.localeCompare(b.mes))) {
     let g = 0;
@@ -164,7 +174,7 @@ export function telaMes(el, e) {
   const vTeto = (c) => (selMes.teto === "12m" ? c.media_12m : c.valor);
   const acimaTeto = comTeto.filter((c) => vTeto(c) > c.teto);
   const excesso = acimaTeto.reduce((s, c) => s + vTeto(c) - c.teto, 0);
-  const prox = proximoMes(e);
+  const prox = mesAlvo(e);
 
   el.innerHTML = `
     <div class="eyebrow">Leitura do mês</div>
@@ -228,10 +238,10 @@ export function telaMes(el, e) {
 /** Linha de ação para a meta do próximo mês, no Mês e no Agora. */
 function acaoLinhaMeta(e, prox) {
   const meta = metaDe(e, prox), desde = desdeDe(e, prox);
-  const parc = comprometido(e, prox).valor;
+  const cp = comprometido(e, prox), parc = cp.valor;
   return `<div class="card" style="margin-top:12px">${acaoLinha({
     titulo: `Meta de ${mesCurto(prox)}: ${brl(meta)}`,
-    texto: `${desde ? `Definida por você (vale desde ${mesCurto(desde)}).` : "Ainda é a meta do plano."} ${brl(parc)} já contratados; sobram ${brl(Math.max(0, meta - parc))} para gasto novo.`,
+    texto: `${desde ? `Definida por você (vale desde ${mesCurto(desde)}).` : "Ainda é a meta do plano."} ${brl(parc)} ${cp.lancado ? "já gastos ou contratados" : "já contratados"}; sobram ${brl(Math.max(0, meta - parc))} para gasto novo.`,
     botao: "Ajustar", ir: "cartao", sub: "orcamento" })}</div>`;
 }
 
@@ -292,7 +302,7 @@ function sheetMotivos(e, ym) {
 const selOrc = { janela: 12 };
 
 export function telaOrcamento(el, e) {
-  const prox = proximoMes(e), metasCfg = metasCartao(e);
+  const prox = mesAlvo(e), metasCfg = metasCartao(e);
   const meta = metaDe(e, prox), desde = desdeDe(e, prox);
   const cp = comprometido(e, prox), parc = cp.valor;
   const fech = fechados(e), ult12 = fech.slice(-12);
@@ -376,7 +386,10 @@ export function telaOrcamento(el, e) {
   ligarIr(el);
 
   // Gráfico: meses fechados + o próximo mês (só o que já está contratado), meta em degraus.
-  const itens = linhas.map((m) => ({ mes: m.ym, novo: m.novo, parc: m.parc, meta: m.meta, fechado: true }))
+  // Faturas que já fecharam depois do report (CSV ou Open Finance) entram cheias antes da próxima.
+  const entre = [];
+  for (let m = proximoMes(e); m < prox; m = somaMeses(m, 1)) { const c = comprometido(e, m); entre.push({ mes: m, novo: c.lancado, parc: c.parcelas, meta: metaDe(e, m), fechado: true }); }
+  const itens = linhas.map((m) => ({ mes: m.ym, novo: m.novo, parc: m.parc, meta: m.meta, fechado: true })).concat(entre)
     .concat([{ mes: prox, novo: cp.lancado, parc: cp.parcelas, meta, fechado: false }]);
   const n = itens.length;
   barras($("#g-orc", el), itens.map((x) => ({ rotulo: mesCurto(x.mes), estilo: x.fechado ? "cheia" : "projecao", partes: partesMeta(x.parc, x.novo, x.meta) })), {
@@ -406,8 +419,8 @@ export function telaParcelas(el, e) {
   const ini = janelaMeta.reduce((a, p) => (!a || p.parcelas > a.parcelas ? p : a), null) || fut[0];
   const fimAno = fut.find((p) => p.mes === hz);
   const libera = ini && fimAno ? ini.parcelas - fimAno.parcelas : null;
-  const prox = fut.find((p) => p.mes > e.edicao) || null;
-  const metaProx = metaDe(e, prox?.mes || proximoMes(e));
+  const alvo = mesAlvo(e), prox = fut.find((p) => p.mes >= alvo) || null;
+  const metaProx = metaDe(e, prox?.mes || alvo);
   const grupos = {};
   for (const r of e.recorrentes || []) {
     const faltam = Math.max(0, difMeses(e.edicao, r.fim)); if (!faltam) continue;
@@ -425,7 +438,7 @@ export function telaParcelas(el, e) {
 
   el.innerHTML = `
     <div class="card heroi">
-      <div class="rotulo">${prox?.lancado ? "Já gasto e contratado" : "Já contratado"} para ${mesCurto(prox?.mes || proximoMes(e))}</div>
+      <div class="rotulo">${prox?.lancado ? "Já gasto e contratado" : "Já contratado"} para ${mesCurto(prox?.mes || alvo)}</div>
       <div class="valor num">${prox ? brl(prox.valor) : brl(0)}</div>
       <div class="delta num"><span class="pos">${brl(Math.max(0, metaProx - (prox?.valor || 0)))}</span> <span style="color:var(--label-2)">livres para gasto novo dentro da meta de ${brl(metaProx)}</span></div>
       ${libera > 0 ? `<div class="delta num" style="color:var(--label-2);margin-top:4px">Parcelas caem do pico de ${brl(ini.parcelas)} em ${mesNome(ini.mes)} para ${brl(fimAno.parcelas)} em ${mesNome(fimAno.mes)}: libera ${brl(libera)}/mês.</div>` : ""}
@@ -462,10 +475,11 @@ export function telaParcelas(el, e) {
   barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.parcelas, cor: p.mes <= hz ? CORES.rigida : "var(--label-3)", padrao: "hachura" }, ...(p.lancado ? [{ v: p.lancado, cor: CORES.novo }] : []), { v: Math.max(0, metaDe(e, p.mes) - p.valor), cor: "var(--bom-soft)" }] })), {
     fmtEixo: kEixo, altura: 170, aria: "Parcelas já contratadas por fatura futura, contra a meta de cada mês",
     metasItens: fut.map((p) => metaDe(e, p.mes)), metaRotulo: "meta",
-    rotuloSel: (i) => `${brlK(Math.max(0, metaDe(e, fut[i].mes) - fut[i].valor))} livres`, classeRotulo: () => "pos",
+    rotuloSel: (i) => (fut[i].fechada ? rotGap(fut[i].valor, metaDe(e, fut[i].mes)) : `${brlK(Math.max(0, metaDe(e, fut[i].mes) - fut[i].valor))} livres`),
+    classeRotulo: (i) => (fut[i].fechada && fut[i].valor > metaDe(e, fut[i].mes) ? "neg" : "pos"),
     marcarRotulos: fut.map((_, i) => i).filter((i) => i % 2 === 0),
-    selecionado: Math.max(0, fut.indexOf(fimAno ?? fut[0])),
-    aoSelecionar: (i) => { const mt = metaDe(e, fut[i].mes); $("#l-cauda", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(fut[i].mes)}</div><div class="linhas num"><span><b>${brl(fut[i].valor)}</b> ${fut[i].lancado ? `já comprometidos (${brl(fut[i].lancado)} lançados na fatura${fut[i].aberta ? " aberta" : ""} + ${brl(fut[i].parcelas)} em parcelas)` : "já contratados"}</span><span style="color:var(--label-2)">${brl(Math.max(0, mt - fut[i].valor))} livres na meta de ${brl(mt)}</span></div>`; },
+    selecionado: Math.max(0, fut.indexOf(prox ?? fimAno ?? fut[0])),
+    aoSelecionar: (i) => { const mt = metaDe(e, fut[i].mes); if (fut[i].fechada) { $("#l-cauda", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(fut[i].mes)} · fechada</div><div class="linhas num"><span><b>${brl(fut[i].valor)}</b> (${brl(fut[i].lancado)} de gasto + ${brl(fut[i].parcelas)} em parcelas)</span><span class="${clsGasto(fut[i].valor - mt)}">${fut[i].valor > mt ? `passou ${brl(fut[i].valor - mt)}` : `folga ${brl(mt - fut[i].valor)}`} na meta de ${brl(mt)}</span></div>`; return; } $("#l-cauda", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(fut[i].mes)}</div><div class="linhas num"><span><b>${brl(fut[i].valor)}</b> ${fut[i].lancado ? `já comprometidos (${brl(fut[i].lancado)} lançados na fatura${fut[i].aberta ? " aberta" : ""} + ${brl(fut[i].parcelas)} em parcelas)` : "já contratados"}</span><span style="color:var(--label-2)">${brl(Math.max(0, mt - fut[i].valor))} livres na meta de ${brl(mt)}</span></div>`; },
   });
 }
 
@@ -487,7 +501,7 @@ export function projecaoPlano(e) {
   const { cats, fixo } = baseSimulacao(e);
   const salvo = ler(`cartao:plano:${e.edicao}`) || {};
   const consumo = fixo + cats.reduce((s, c) => s + (salvo[c.nome] ?? c.media_12m), 0);
-  const mes = proximoMes(e);
+  const mes = mesAlvo(e);
   const cp = comprometido(e, mes), parc = cp.parcelas;
   // Fatura já aberta: o gasto novo do mês é o maior entre o projetado e o já lançado nela.
   const novo = Math.max(consumo, cp.lancado);
@@ -502,7 +516,7 @@ export function telaSimular(el, e) {
   const preAtivo = cats.every((c) => Math.abs(val[c.nome] - c.media_12m) < 50) ? "media" : cats.every((c) => val[c.nome] === c.teto) ? "teto" : null;
   const comp = Object.fromEntries(compromissos(e).map((p) => [p.mes, p]));
   const meses = [];
-  for (let m = proximoMes(e), i = 0; i < 4; m = somaMeses(m, 1), i++) meses.push(m);
+  for (let m = mesAlvo(e), i = 0; i < 4; m = somaMeses(m, 1), i++) meses.push(m);
   const alvo = meses[0];                              // o herói é o próximo mês, contra a meta dele
   const metaAlvo = metaDe(e, alvo);
   const maxCat = (c) => Math.ceil(Math.max(c.media_12m * 1.3, c.teto * 2, 500) / 50) * 50;

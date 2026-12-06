@@ -8,7 +8,7 @@ import { sparkline, barras, kEixo } from "./charts.js";
 import { bullet } from "./viz.js";
 import { chips, segCard, ligar, anel, brief, semana, alerta } from "./ui.js";
 import { faixa } from "./investimentos.js";
-import { projecaoPlano, metaDe, proximoMes, horizonte, compromissos } from "./cartao.js";
+import { projecaoPlano, metaDe, proximoMes, horizonte, compromissos, mesAlvo } from "./cartao.js";
 import { situacao, estadoPluggy, confirmarEnvio, blocoNubank, ligarNubank } from "./dados.js";
 import { ultimoReport } from "./report.js";
 import { proximaTarefa } from "./tarefas.js";
@@ -79,7 +79,7 @@ function painelAgora(c, i, ms) {
     const mes = mesLongo(somaMeses(p.s.ultimo || p.s.esp, 1));
     return `<div class="tile-escuro">
       <div class="agora-cab"><div><div class="eyebrow">Única coisa que depende de você · ${esc(p.f.origem)}</div><h2>Enviar ${esc(p.f.nome.toLowerCase())} de ${esc(mes)}</h2></div></div>
-      ${brief({ fazer: p.f.id === "nubank" ? "Um dos dois botões abaixo: importar o CSV da fatura fechada ou, no computador, religar a autorização do Google." : esc(p.f.passos.slice(0, 2).join(" ")), porque: p.f.id === "b3_mensal" ? "A B3 não oferece API para pessoa física: este arquivo é a única entrada manual do mês." : "Sem esse arquivo o report do mês não sai.", objetivo: `Report de ${esc(mes)} montado sozinho a partir do arquivo.`, proximo: p.f.id === "nubank" ? "Religada a autorização, as próximas faturas chegam sozinhas depois do dia 15." : p.f.id === "b3_mensal" ? "No computador, basta deixar em Downloads: a sincronização diária sobe ao Drive. Ou envie por aqui." : "Pode salvar o arquivo em qualquer pasta do Drive: o app acha pelo nome e organiza." })}
+      ${brief({ fazer: p.f.id === "nubank" ? "Um dos dois botões abaixo: importar o CSV da fatura fechada ou, no computador, religar a autorização do Google." : esc(p.f.passos.slice(0, 2).join(" ")), porque: p.f.id === "b3_mensal" ? "A B3 não oferece API para pessoa física: este arquivo é a única entrada manual do mês." : "Sem esse arquivo o report do mês não sai.", objetivo: `Report de ${esc(mes)} montado sozinho a partir do arquivo.`, proximo: p.f.id === "nubank" ? `Religada a autorização, as próximas faturas chegam sozinhas depois do dia ${CFG.ciclo.cartao.fechamento}.` : p.f.id === "b3_mensal" ? "No computador, basta deixar em Downloads: a sincronização diária sobe ao Drive. Ou envie por aqui." : "Pode salvar o arquivo em qualquer pasta do Drive: o app acha pelo nome e organiza." })}
       ${p.f.id === "nubank" ? blocoNubank(true) : `<div class="acoes-tile"><label class="btn-acao" for="agora-arquivo">Enviar arquivo</label><input id="agora-arquivo" type="file" accept="${esc(p.f.tipos.join(","))}" hidden>
         ${p.f.link ? `<a class="btn-texto claro" href="${esc(p.f.link.url)}" target="_blank" rel="noopener">${esc(p.f.link.rotulo)}</a>` : ""}</div>`}
     </div>`;
@@ -171,7 +171,7 @@ function miniCards(c, i) {
     const fut = compromissos(ec);
     const hz = horizonte(ec), jan = fut.filter((p) => p.mes > ec.edicao && p.mes <= hz);
     const pico = jan.reduce((a, p) => (!a || p.parcelas > a.parcelas ? p : a), null), fim = fut.find((p) => p.mes === hz);
-    const proxFat = fut.find((p) => p.mes > ec.edicao);
+    const alvo = mesAlvo(ec), proxFat = fut.find((p) => p.mes >= alvo);
     if (proxFat) out.push(mini("cartao", "parcelas", `Livre em ${mesCurto(proxFat.mes)}`, brl(Math.max(0, metaDe(ec, proxFat.mes) - proxFat.valor)), `para gasto novo; ${brl(proxFat.valor)} ${proxFat.lancado ? "já gastos ou contratados" : "já contratados"}`, "pos"));
     else if (pico && fim) out.push(mini("cartao", "parcelas", `Libera até ${mesCurto(hz)}`, brl(pico.parcelas - fim.parcelas), "por mês, se não virar consumo"));
   }

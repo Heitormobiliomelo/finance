@@ -1,7 +1,7 @@
 // Configuração do app. Nada aqui é segredo: o Client ID OAuth é público por natureza
 // e só funciona nas origens autorizadas no Google Cloud Console.
 window.FINANCAS_CONFIG = {
-  VERSAO: "0.9.4",
+  VERSAO: "0.9.5",
 
   // "ID do cliente" OAuth (tipo Aplicativo da Web). Ver README, passo 2.
   GOOGLE_CLIENT_ID: "151143475731-vs1hrbcnqv7pn73v9tqjc9ken8b7hgoe.apps.googleusercontent.com",
@@ -86,16 +86,16 @@ window.FINANCAS_CONFIG = {
       id: "nubank", face: "cartao", nome: "Fatura do cartão", origem: "Nubank", obrigatoria: true, buscaNome: "Nubank_",
       pastas: ["1pUvnsp9BOLXXhgV_BiRF21GvDI8S7zCB"],
       padrao: "^Nubank_(\\d{4})-(\\d{2})-\\d{2}\\.csv$", nomeModelo: "Nubank_AAAA-MM-15.csv",
-      disponivel: { dia: 15, ate: 18, regra: "mesmo mês" },   // fatura do mês M fecha dia 15 de M; o report sai dia 19
+      disponivel: { dia: 14, ate: 18, regra: "mesmo mês" },   // fatura do mês M fecha dia 13 de M (vence 20-23); o report sai dia 19
       tipos: [".csv", "text/csv"],
       passos: [
         "Abra o app do Nubank › Cartão de crédito.",
-        "Entre na fatura FECHADA do mês (fecha todo dia 15).",
+        "Entre na fatura FECHADA do mês (fecha todo dia 13).",
         "Toque em Exportar fatura e escolha CSV (colunas date, title, amount).",
         "No celular, compartilhe o CSV com o app Finanças, ou toque em Enviar arquivo aqui.",
       ],
       link: { rotulo: "Abrir o Nubank", url: "https://nubank.com.br/" },
-      direta: "Com o Open Finance (Meu Pluggy) ativo, a fatura chega sozinha depois do dia 15 e você não precisa enviar nada. O envio manual é só o plano B. Ver Conexões.",
+      direta: "Com o Open Finance (Meu Pluggy) ativo, a fatura chega sozinha depois do dia 13 e você não precisa enviar nada. O envio manual é só o plano B. Ver Conexões.",
     },
     {
       id: "b3_mensal", face: "investimentos", nome: "Relatório consolidado mensal", origem: "B3", obrigatoria: true, buscaNome: "relatorio-consolidado-mensal",
@@ -153,7 +153,7 @@ window.FINANCAS_CONFIG = {
 
   // Ciclo operacional (dia do mês). Alimenta "Próximos marcos" e os alertas de atraso.
   ciclo: {
-    cartao: { fechamento: 15, report: 19 },
+    cartao: { fechamento: 13, report: 19 },   // fechamento real do Nubank (Pluggy: billClosingDate dia 13)
     investimentos: { lembrete: 1, report: 5 },
   },
 

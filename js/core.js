@@ -345,6 +345,16 @@ async function carregarHistoricoCartao(inv) {
   return out;
 }
 
+/** Fatura do Nubank ainda sem CSV no histórico (aberta, ou fechada à espera do CSV), do _sync_pluggy.json, no formato
+ *  do histórico ([data, título, valor, categoria], sem o pagamento). A mais recente; null se não houver. v0.9.5. */
+export function faturaAberta() {
+  const h = estado.historicoCartao || {};
+  const a = (estado.pluggy?.aberta || []).filter((x) => x?.mes && Array.isArray(x.linhas) && !h[x.mes]?.l?.length).sort((x, y) => x.mes.localeCompare(y.mes)).pop();
+  if (!a) return null;
+  const l = a.linhas.filter(([, t]) => !/pagamento recebido|pagamento de fatura/i.test(String(t))).map(([d, t, v]) => [d, t, Math.round((+v || 0) * 100) / 100, categorizar(t)]);
+  return { mes: a.mes, l, fechada: !!a.fechada, em: estado.pluggy?.em || null };
+}
+
 /** Atualiza inventário e histórico. Falhas aqui não afetam as faces. */
 export async function atualizarNuvem() {
   const inv = await carregarInventario();
@@ -377,7 +387,7 @@ export async function identificarArquivo(file) {
     const cab = linhasCsv(txt)[0]?.map((c) => c.trim().toLowerCase()) || [];
     if (["date", "title", "amount"].every((k) => cab.includes(k))) {
       const r = resumirFatura(txt);
-      // A fatura do mês M fecha dia 15 de M: o último lançamento cai antes do fechamento.
+      // A fatura do mês M fecha dia 13 de M: o último lançamento cai antes do fechamento (o nome mantém o padrão -15).
       const ym = r.ate ? r.ate.slice(0, 7) : null;
       return { fonte: CFG.fontes.find((f) => f.id === "nubank"), nome: ym ? `Nubank_${ym}-15.csv` : file.name, mes: ym, resumo: r, renomeado: true };
     }

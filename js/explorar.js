@@ -1,7 +1,7 @@
 // Explorar: as duas visões livres, separadas dos reports. Filtros de período, categoria, estabelecimento,
 // classe e ativo sobre o histórico inteiro que já está na nuvem (faturas do Nubank e relatórios da B3).
 // Nada aqui pede ação: é leitura. Os filtros ficam guardados no aparelho.
-import { $, $$, esc, brl, brlC, brlD, brlK, pct, pp, cls, mesCurto, mesLongo, estado, ler, gravar, abrirSheet, hojeAm, temToken, SESSAO_VENCIDA } from "./core.js";
+import { $, $$, esc, brl, brlC, brlD, brlK, pct, pp, cls, mesCurto, mesLongo, estado, ler, gravar, abrirSheet, hojeAm, temToken, SESSAO_VENCIDA, faturaAberta, dataCurta, CFG } from "./core.js";
 import { barras, linhas, kEixo } from "./charts.js";
 import { submerso, concentracao } from "./viz.js";
 import { chips, segCard, ligar, ranking, metricas } from "./ui.js";
@@ -70,10 +70,10 @@ function periodo(meses, f) {
   }
   return [prim, ult];
 }
-function filtroPeriodo(meses, f, de, ate) {
+function filtroPeriodo(meses, f, de, ate, ab = null) {
   return `${chips("per", PERIODOS.filter(([k]) => k !== "1m" || f === F.c).map(([k, r]) => ({ k, rot: r })), f.per)}
     ${f.per === "1m" ? `<div class="periodo-custom">
-      <label>Fatura <select id="per-mes">${meses.slice().reverse().map((m) => `<option value="${m}" ${m === de ? "selected" : ""}>${mesLongo(m)}</option>`).join("")}</select></label>
+      <label>Fatura <select id="per-mes">${ab ? `<option value="${ab.mes}" ${ab.mes === de ? "selected" : ""}>${mesLongo(ab.mes)} · ${ab.fechada ? "fechada, sem CSV" : "aberta, parcial"}</option>` : ""}${meses.slice().reverse().map((m) => `<option value="${m}" ${m === de ? "selected" : ""}>${mesLongo(m)}</option>`).join("")}</select></label>
     </div>` : ""}
     ${f.per === "per" ? `<div class="periodo-custom">
       <label>De <select id="per-de">${meses.map((m) => `<option value="${m}" ${m === de ? "selected" : ""}>${mesCurto(m)}</option>`).join("")}</select></label>
@@ -106,10 +106,14 @@ const PARC = /\s*-?\s*parcela\s+(\d+)\s*\/\s*(\d+)\s*$/i;
 const estabelecimento = (t) => t.replace(PARC, "").replace(/\s+/g, " ").trim();
 
 function telaGastos(el, re) {
-  const h = estado.historicoCartao || {};
-  const meses = Object.keys(h).filter((m) => h[m]?.l).sort();
+  const h0 = estado.historicoCartao || {};
+  const meses = Object.keys(h0).filter((m) => h0[m]?.l).sort();
   if (!meses.length) { el.innerHTML = `<div class="estado-face"><b>Sem faturas lidas ainda</b>Toque em atualizar: o app lê as faturas da pasta do Nubank no Drive.</div>`; return; }
-  const f = F.c, [de, ate] = periodo(meses, f), noPer = meses.filter((m) => m >= de && m <= ate);
+  // v0.9.5: a fatura ainda sem CSV (aberta, do Open Finance) entra só quando escolhida em "1 mês": é parcial e
+  // não se mistura com as fechadas nos outros períodos nem é julgada contra a meta.
+  const ab = faturaAberta(), f = F.c, usarAb = !!ab && f.per === "1m" && f.mes === ab.mes;
+  const h = usarAb ? { ...h0, [ab.mes]: { l: ab.l } } : h0;
+  const [de, ate] = usarAb ? [ab.mes, ab.mes] : periodo(meses, f), noPer = usarAb ? [ab.mes] : meses.filter((m) => m >= de && m <= ate);
   const q = semAcento(f.q);
   const todos = noPer.flatMap((m) => h[m].l.map(([d, t, v, c]) => ({ m, d, t, v, c, parc: PARC.test(t) })));
   const bate = casa(q);
@@ -120,11 +124,12 @@ function telaGastos(el, re) {
   f.cats = f.cats.filter((c) => porCat[c] != null);
   const sel = f.cats.length ? base.filter((x) => f.cats.includes(x.c)) : base;
   const tot = sel.reduce((s, x) => s + x.v, 0), nm = noPer.length;
-  const comMeta = !f.cats.length && !q && f.tipo === "tudo";
+  const comMeta = !usarAb && !f.cats.length && !q && f.tipo === "tudo";
   const e = estado.faces.cartao.edicao;
 
   el.innerHTML = `
-    ${filtroPeriodo(meses, f, de, ate)}
+    ${filtroPeriodo(meses, f, de, ate, ab)}
+    ${usarAb ? `<div class="callout tint"><b>Fatura ${ab.fechada ? "fechada, à espera do CSV" : "aberta"}, pelo Open Finance${ab.em ? ` (${esc(dataCurta(ab.em))})` : ""}.</b> ${ab.fechada ? "O total pode mudar quando o CSV chegar." : `Parcial: segue mudando até o fechamento do dia ${CFG.ciclo.cartao.fechamento}.`} Parcelas antigas aparecem como lançamentos, como na fatura do Nubank.</div>` : ""}
     ${busca("q-cartao", f.q, "Estabelecimento (ex.: ifood, uber, amazon)")}
     <div class="filtro-linha">${segCard("tipo", [["tudo", "Tudo"], ["avista", "À vista"], ["parc", "Parcelado"]], f.tipo)}</div>
     <div class="chips chips-multi" data-grupo="cats">
@@ -133,7 +138,7 @@ function telaGastos(el, re) {
     </div>
 
     <div class="card">
-      <div class="card-cab"><h3>${esc(rotPeriodo(de, ate))}</h3><span class="acessorio">${sel.length} lançamentos</span></div>
+      <div class="card-cab"><h3>${esc(rotPeriodo(de, ate))}${usarAb ? " · parcial" : ""}</h3><span class="acessorio">${sel.length} lançamentos</span></div>
       ${metricas([
         { v: brl(tot), rot: "Total no período" },
         { v: brl(tot / nm), rot: "Média por fatura", d: `${nm} ${nm === 1 ? "fatura" : "faturas"}` },
@@ -243,7 +248,10 @@ function telaHistorico(el, re) {
         { v: brl(provTot), rot: "Proventos e juros", d: "pagos na B3 no período" },
         ...(twr && serie.length ? [
           { v: pct(twr[twr.length - 1], 1), rot: "Retorno (time-weighted)", d: `${col[2]} ${pct(bench[bench.length - 1], 1)}`, cls: cls(twr[twr.length - 1] - bench[bench.length - 1]) },
-          { v: brl(rend), rot: "Rendimento em R$", d: `aportes líquidos ${brlD(fluxo)}` },
+          // A série do report só tem rendimento e fluxo em R$ da carteira toda: numa classe, mostrar esse valor
+          // ao lado do retorno da classe misturava as duas bases (v0.9.5).
+          cl === "tudo" ? { v: brl(rend), rot: "Rendimento em R$", d: `aportes líquidos ${brlD(fluxo)}` }
+            : { v: "n/d", rot: "Rendimento em R$", d: "o report mede em R$ só a carteira toda" },
         ] : [{ v: "n/d", rot: "Retorno só desta fatia", d: "a série do report mede Brasil e exterior juntos em Renda variável" }]),
       ])}
       <div class="grafico" id="g-hist"></div>

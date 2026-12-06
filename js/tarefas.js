@@ -6,7 +6,7 @@ import { $, $$, esc, brlK, brlMil, mesCurto, mesLongo, somaMeses, dataCurta, dat
 import { situacao, estadoPluggy, janelaTxt, confirmarEnvio, religar } from "./dados.js";
 import { ultimoReport } from "./report.js";
 import { ACAO, conferirExecucao } from "./execucao.js";
-import { metaDe } from "./cartao.js";
+import { metaDe, mesAlvo } from "./cartao.js";
 
 const DIA = 864e5;
 const base = (d = new Date()) => new Date(d.toDateString());
@@ -147,7 +147,7 @@ export function tarefas(hoje = new Date()) {
   // 7. Estratégia: a única decisão do app, quando você quiser.
   const prem = estado.config?.premissas, ec = estado.faces.cartao.edicao;
   out.push({ id: "estrategia", t: "Estratégia", grupo: "livre", nivel: "", chip: "Quando quiser",
-    linha: [prem?.atualizado_em ? `Premissas de ${new Date(prem.atualizado_em).toLocaleDateString("pt-BR")}` : "Premissas no padrão", ec ? `meta do cartão ${brlMil(metaDe(ec, somaMeses(ec.edicao, 1)))}/mês` : null].filter(Boolean).join(" · "),
+    linha: [prem?.atualizado_em ? `Premissas de ${new Date(prem.atualizado_em).toLocaleDateString("pt-BR")}` : "Premissas no padrão", ec ? `meta do cartão ${brlMil(metaDe(ec, mesAlvo(ec)))}/mês` : null].filter(Boolean).join(" · "),
     ficha: {
       oque: "Mudar a alocação-alvo, as bandas, o aporte ou a meta do cartão.",
       porque: "É a única decisão que o app pede; o Cowork usa no report seguinte e diz quando uma recomendação contraria uma premissa.",
