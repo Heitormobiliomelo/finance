@@ -1,14 +1,15 @@
 // Configuração do app. Nada aqui é segredo: o Client ID OAuth é público por natureza
 // e só funciona nas origens autorizadas no Google Cloud Console.
 window.FINANCAS_CONFIG = {
-  VERSAO: "0.7.2",
+  VERSAO: "0.7.3",
 
   // "ID do cliente" OAuth (tipo Aplicativo da Web). Ver README, passo 2.
   GOOGLE_CLIENT_ID: "151143475731-vs1hrbcnqv7pn73v9tqjc9ken8b7hgoe.apps.googleusercontent.com",
 
   // Escopo "drive": o app precisa LER todo o histórico e ESCREVER os arquivos de entrada nas
   // pastas que já existem (com drive.file ele só enxergaria o que ele mesmo criou). App pessoal,
-  // em modo de teste no Google Cloud; o token fica só na memória e é revogado em Ajustes › Sair.
+  // em produção no Google Cloud desde 05/12/2026 (não verificado: tela de aviso no 1º login); o token fica só na
+  // memória e é revogado em Ajustes › Sair.
   SCOPES: "https://www.googleapis.com/auth/drive",
 
   // Pastas do Drive (IDs). Fonte da verdade: tudo que entra e tudo que sai fica na nuvem.

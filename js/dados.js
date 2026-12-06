@@ -161,7 +161,7 @@ export function blocoNubank(escuro = false) {
     <p class="nd-lembrete"><b>Para a fatura do Nubank chegar, basta um dos dois.</b> ${situ}</p>
     <label class="${b1} nd-btn">Importar extrato do Nubank<input type="file" data-nubank-csv accept=".csv,text/csv" hidden></label>
     <button class="${b2} nd-btn" data-religar>Religar autorização do Google</button>
-    <p class="nd-legenda">Importar: o CSV da fatura fechada (Nubank › Cartão › fatura › Exportar). Religar: no computador, quando a sincronização parar (a autorização vence a cada 7 dias); religada, a fatura volta a chegar sozinha.</p>
+    <p class="nd-legenda">Importar: o CSV da fatura fechada (Nubank › Cartão › fatura › Exportar). Religar: no computador, quando a sincronização parar (raro: a autorização do Google cai se for revogada ou ficar 6 meses sem uso); religada, a fatura volta a chegar sozinha.</p>
   </div>`;
 }
 export function ligarNubank(el, alvo = null) {
@@ -332,7 +332,7 @@ function sheetConexao(c) {
       <div><span>Consentimento</span><b>${ep.vence ? new Date(ep.vence).toLocaleDateString("pt-BR") : "n/d"}</b></div>
     </div></div>
     ${(p.erros || []).length ? callout("Conexão com erro.", p.erros.map((e) => `${esc(e.item)}: ${esc(e.erro)}`).join("; ") + ". As outras seguiram normalmente; reconecte no Meu Pluggy se persistir.", "warn") : ""}
-    ${ep.status === "parada" ? callout("Sem sincronizar há " + Math.round(ep.dias) + " dias.", "O mais comum é a autorização do Google ter vencido (vale 7 dias com o app em teste): no computador, toque em Religar autorização do Google (seção Fatura do Nubank). Se não for isso, confira a tarefa 'Financas - Open Finance' no Agendador do Windows.", "warn") : ""}
+    ${ep.status === "parada" ? callout("Sem sincronizar há " + Math.round(ep.dias) + " dias.", "O mais comum é o PC ter ficado desligado ou a autorização do Google ter caído: no computador, toque em Religar autorização do Google (seção Fatura do Nubank). Se não for isso, confira a tarefa 'Financas - Open Finance' no Agendador do Windows.", "warn") : ""}
     <div class="rotulo-grupo">Bancos</div>
     <div class="lista">${(p.itens || []).map((i) => lin(esc(i.banco), `${i.contas} ${i.contas === 1 ? "conta" : "contas"}${i.status ? ` · ${esc(STATUS_ITEM[i.status] || String(i.status).toLowerCase())}` : ""}`, i.consentimento_ate ? `até ${new Date(i.consentimento_ate).toLocaleDateString("pt-BR")}` : "")).join("")}</div>
     ${(p.faturas || []).length ? `<div class="rotulo-grupo">Faturas do Nubank gravadas</div>
