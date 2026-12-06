@@ -4,7 +4,7 @@
 import { $, esc, brl, brlC, mesCurto, mesLongo, estado, temToken, SESSAO_VENCIDA } from "./core.js";
 import { historicoB3, execucoes } from "./b3.js";
 
-const ACAO = { VENDER: "venda", COMPRAR: "compra", REDUZIR: "venda", AUMENTAR: "compra", ZERAR: "venda", TROCAR: "troca", ABRIR: "abrir" };
+export const ACAO = { VENDER: "venda", COMPRAR: "compra", REDUZIR: "venda", AUMENTAR: "compra", ZERAR: "venda", TROCAR: "troca", ABRIR: "abrir" };
 const TICKER = /\b([A-Z]{4}\d{1,2})\b/;
 const tickerDe = (it) => (String(it.item || "").match(TICKER) || String(it.id || "").toUpperCase().match(TICKER) || [])[1] || null;
 const dataBr = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");

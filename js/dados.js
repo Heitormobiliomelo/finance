@@ -168,7 +168,7 @@ export function ligarNubank(el, alvo = null) {
   $$("[data-nubank-csv]", el).forEach((i) => i.addEventListener("change", (ev) => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) confirmarEnvio(f, alvo); }));
   $$("[data-religar]", el).forEach((b) => b.addEventListener("click", religar));
 }
-function religar() {
+export function religar() {
   if (ehCelular()) {
     return abrirSheet("Religar autorização do Google", `
       <div class="card"><p style="margin:0;font:var(--t-subhead)">Quem busca a fatura todo dia é o seu computador, então a autorização é religada lá. Abra o app no computador e toque em <b>Religar autorização do Google</b>.</p></div>

@@ -303,3 +303,4 @@ details.cel .mais b { display: block; color: var(--label); font: var(--t-footnot
 .rodape p { margin: 0 0 var(--s2); }
 .estado-face { text-align: center; padding: var(--s8) var(--s4); color: var(--label-2); font: var(--t-callout); }
 .estado-face b { display: block; color: var(--label); font: var(--t-headline); margin-bottom: var(--s1); }
+.rodape a { display: inline-block; padding: 12px 2px; margin: -12px 0; }

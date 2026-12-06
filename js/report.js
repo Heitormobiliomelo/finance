@@ -82,6 +82,15 @@ function estilos(st) {
 /** Limpa um elemento (recursivo) e traduz estilo inline em classes do app. */
 function limpar(raiz) {
   raiz.querySelectorAll(REMOVER).forEach((n) => n.remove());
+  // <font color> vira <span style="color"> ANTES da varredura (de dentro para fora): trocado no meio do laço,
+  // o span novo ficava fora da lista e mantinha a cor fixa do e-mail (azul escuro ilegível no tema escuro).
+  [...raiz.querySelectorAll("font")].reverse().forEach((f) => {
+    const sp = f.ownerDocument.createElement("span"), c = f.getAttribute("color");
+    sp.innerHTML = f.innerHTML;
+    const st = (c ? `color:${c};` : "") + (f.getAttribute("style") || "");
+    if (st) sp.setAttribute("style", st);
+    f.replaceWith(sp);
+  });
   const todos = [raiz, ...raiz.querySelectorAll("*")];
   for (const el of todos) {
     const svg = el.namespaceURI === "http://www.w3.org/2000/svg";
@@ -106,7 +115,6 @@ function limpar(raiz) {
     if (cl) el.setAttribute("class", cl.split(/\s+/).filter(Boolean).map((c) => "r-" + c).join(" "));
     // atributos de layout de e-mail
     ["bgcolor", "color"].forEach((attr) => { const v = el.getAttribute(attr); if (v) { el.removeAttribute(attr); el.setAttribute("style", `${attr === "bgcolor" ? "background" : "color"}:${v};` + (el.getAttribute("style") || "")); } });
-    if (el.tagName === "FONT") { const span = el.ownerDocument.createElement("span"); span.innerHTML = el.innerHTML; if (el.getAttribute("style")) span.setAttribute("style", el.getAttribute("style")); el.replaceWith(span); }
     const st = estilos(el.getAttribute("style"));
     el.removeAttribute("style");
     ["width", "height", "cellpadding", "cellspacing", "border"].forEach((a) => { if (el.tagName !== "TD" || a !== "width") el.removeAttribute(a); });
@@ -218,6 +226,7 @@ export async function renderReport(el, face, { titulo, sub, irSub, extra = [], s
   const lista = reportsDe(face);
   const s = (sel[face] ||= { mes: null, secao: 0 });
   if (sub && /^s\d+$/.test(sub)) s.secao = +sub.slice(1);
+  if (sub === "execucao") s.mes = null;   // a Execução é do report mais recente
   if (!lista.length) { semReport(el); return; }
   const r = lista.find((x) => x.mes === s.mes) || lista[0];
   s.mes = r.mes;
@@ -232,6 +241,7 @@ export async function renderReport(el, face, { titulo, sub, irSub, extra = [], s
   marcarLido(r);
   if (r.id === lista[0].id) document.getElementById("novo-" + face)?.setAttribute("hidden", "");   // ponto azul da tab bar
   const secoes = [...rep.secoes.map((x) => ({ ...x, tipo: "html" })), ...extra.map((x) => ({ ...x, tipo: "app" }))];
+  if (sub === "execucao") { s.secao = secoes.findIndex((x) => x.tipo === "app" && x.curto === "Execução") + 1; history.replaceState(null, "", `#${face}${s.secao ? "/s" + s.secao : ""}`); }
   if (s.secao > secoes.length) s.secao = 0;
   desenhar(el, face, r, rep, secoes, lista, irSub, titulo, sub);
 }

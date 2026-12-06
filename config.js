@@ -1,7 +1,7 @@
 // Configuração do app. Nada aqui é segredo: o Client ID OAuth é público por natureza
 // e só funciona nas origens autorizadas no Google Cloud Console.
 window.FINANCAS_CONFIG = {
-  VERSAO: "0.7.3",
+  VERSAO: "0.8.0",
 
   // "ID do cliente" OAuth (tipo Aplicativo da Web). Ver README, passo 2.
   GOOGLE_CLIENT_ID: "151143475731-vs1hrbcnqv7pn73v9tqjc9ken8b7hgoe.apps.googleusercontent.com",
@@ -108,7 +108,7 @@ window.FINANCAS_CONFIG = {
         "Entre na Área do Investidor da B3 com CPF e senha.",
         "Menu Relatórios › Mensal (Relatório consolidado mensal).",
         "Escolha o mês que acabou de fechar e baixe em Excel.",
-        "No computador, basta deixar o arquivo em Downloads: a sincronização diária sobe ao Drive. Ou toque em Enviar arquivo aqui (vale no celular e no computador). Não renomeie: o nome da B3 já traz o mês.",
+        "No PC, deixe em Downloads (a sincronização diária leva ao Drive) ou toque em Enviar arquivo. Não renomeie: o nome da B3 traz o mês.",
       ],
       link: { rotulo: "Abrir a Área do Investidor", url: "https://www.investidor.b3.com.br/" },
       direta: "A B3 não libera API para pessoa física; só para empresas contratantes. Por isso o arquivo é baixado por você, mas não precisa subir: deixado em Downloads no computador, a tarefa diária leva ao Drive e o app atualiza sozinho.",

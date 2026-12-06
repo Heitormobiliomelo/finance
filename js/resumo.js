@@ -10,6 +10,7 @@ import { faixa } from "./investimentos.js";
 import { projecaoPlano, metaDe, proximoMes, horizonte } from "./cartao.js";
 import { situacao, estadoPluggy, confirmarEnvio, blocoNubank, ligarNubank } from "./dados.js";
 import { ultimoReport } from "./report.js";
+import { proximaTarefa } from "./tarefas.js";
 
 // Seleções dentro da página (não mudam de tela).
 const sel = { cartao: "mes", invest: "mes", alertas: "todos", alertasTodos: false, integ: "valor" };
@@ -98,10 +99,12 @@ function painelAgora(c, i, ms) {
     </div>`;
   }
   const ult = ["investimentos", "cartao"].map((f) => ({ f, r: ultimoReport(f) })).filter((x) => x.r);
+  const pt = proximaTarefa();
   return `<div class="tile-escuro">
     <div class="agora-cab"><div><div class="eyebrow">Em dia</div><h2>Nada depende de você agora</h2></div>${anel(1, { tam: 52, rotulo: "Entradas em dia", texto: "✓" })}</div>
     ${ult.length ? `<div class="tile-lista">${ult.map((x) => `<button class="tile-linha" data-ir="${x.f}"><span>${x.f === "cartao" ? "Cartão" : "Investimentos"} · ${esc(mesCurto(x.r.mes))}</span><b>${esc(x.r.titulo || "Abrir o report")}</b></button>`).join("")}</div>` : ""}
-    <p class="tile-texto">Próximo: ${proximo}</p>
+    <p class="tile-texto">${pt ? `Próxima tarefa: <b>${esc(pt.t)}</b>, ${esc(pt.chip)}.` : `Próximo: ${proximo}`}</p>
+    <button class="btn-texto claro" data-ir="tarefas">Ver todas as tarefas ›</button>
   </div>`;
 }
 

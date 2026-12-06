@@ -10,6 +10,7 @@ import { renderReport } from "./report.js";
 import { renderExplorar } from "./explorar.js";
 import { renderEstrategia } from "./estrategia.js";
 import { secaoExecucao } from "./execucao.js";
+import { renderTarefas, pendentesAgora } from "./tarefas.js";
 
 // v0.7: os reports (os mesmos do e-mail) moram nas abas Cartão e Investimentos, por seções; Explorar tem as
 // duas visões livres com filtros; Estratégia é o único lugar onde se decide algo. Execução vem da B3, sem confirmação.
@@ -21,6 +22,7 @@ const ABAS = {
     semReport: (x) => (estado.faces.investimentos.edicao ? renderInvest(x, sub, irSub) : semFace(x, "investimentos", "Investimentos")) }) },
   explorar: { titulo: "Explorar", icone: ICONE.explorar, render: renderExplorar },
   estrategia: { titulo: "Estratégia", icone: ICONE.estrategia, render: renderEstrategia },
+  tarefas: { titulo: "Tarefas", icone: ICONE.tarefas, render: renderTarefas, fora: true },
   dados: { titulo: "Dados", icone: ICONE.nuvem, render: renderDados, fora: true },
 };
 const semFace = (el, f, t) => { el.innerHTML = `<h1 class="large-title">${t}</h1><div class="estado-face"><b>Sem report nem edição</b>${esc(estado.faces[f].erro || "Toque em atualizar para buscar no Drive.")}</div>`; };
@@ -46,7 +48,8 @@ document.body.innerHTML = `
   <header class="navbar" id="navbar">
     <div class="titulo-inline" id="titulo-inline"></div>
     <div class="acoes">
-      <button class="btn-nav" id="btn-dados" aria-label="Dados e entradas">${ICONE.nuvem}<i class="badge" id="badge-dados" hidden></i></button>
+      <button class="btn-nav" id="btn-tarefas" aria-label="Tarefas">${ICONE.tarefas}<i class="badge" id="badge-tarefas" hidden></i></button>
+      <button class="btn-nav" id="btn-dados" aria-label="Dados e entradas">${ICONE.nuvem}</button>
       <button class="btn-nav" id="btn-atualizar" aria-label="Atualizar">${ICONE.atualizar}</button>
       <button class="btn-nav" id="btn-ajustes" aria-label="Ajustes e conta">${ICONE.ajustes}</button>
     </div>
@@ -85,6 +88,7 @@ function render() {
   const a = ABAS[aba];
   tela.classList.remove("tela"); void tela.offsetWidth; tela.classList.add("tela");
   $("#btn-dados").classList.toggle("ativo", aba === "dados");
+  $("#btn-tarefas").classList.toggle("ativo", aba === "tarefas");
   a.render(tela, subAba, irSub);
   badge();
 }
@@ -92,9 +96,10 @@ function render() {
 function badge() {
   // Ponto azul: report novo ainda não aberto.
   for (const f of FACES) { const r = ultimoReport(f), p = $(`#novo-${f}`); if (p) p.hidden = !(r && !r.lido); }
-  // Dados: entradas obrigatórias que já deveriam estar na nuvem e não estão.
-  const d = estado.inventario ? CFG.fontes.filter((f) => f.obrigatoria && situacao(f).atraso > 0).length : 0, bd = $("#badge-dados");
+  // Tarefas: o que precisa de você hoje (entrada atrasada, sincronização parada, consentimento vencendo).
+  const d = pendentesAgora(), bd = $("#badge-tarefas");
   bd.hidden = !d; bd.textContent = d;
+  $("#btn-tarefas").setAttribute("aria-label", d ? `Tarefas: ${d} para fazer agora` : "Tarefas");
 }
 
 function onboarding() {
@@ -187,6 +192,7 @@ const centrarChips = () => $$(".chips:not([data-c])").forEach((c) => {
 new MutationObserver(() => requestAnimationFrame(centrarChips)).observe(document.body, { childList: true, subtree: true });
 $("#btn-atualizar").addEventListener("click", atualizar);
 $("#btn-dados").addEventListener("click", () => ir("dados"));
+$("#btn-tarefas").addEventListener("click", () => ir("tarefas"));
 $("#btn-ajustes").addEventListener("click", ajustes);
 window.addEventListener("popstate", () => { const [a, s] = lerHash(); ir(a, { historico: false, sub: s }); });
 window.addEventListener("scroll", () => $("#navbar").classList.toggle("rolou", scrollY > 36), { passive: true });
@@ -224,7 +230,11 @@ if ("serviceWorker" in navigator && !DEMO && location.protocol === "https:") {
   let recarregou = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!tinhaControlador || recarregou) return;
-    recarregou = true; location.reload();
+    recarregou = true;
+    // Nunca no meio de uma ação: com um sheet aberto (envio de arquivo, detalhe) ou digitando, espera terminar.
+    const ocupado = () => document.querySelector(".sheet") || document.activeElement?.matches?.("input,select,textarea");
+    const tentar = () => (ocupado() ? setTimeout(tentar, 1500) : location.reload());
+    tentar();
   });
   navigator.serviceWorker.register("sw.js").then((r) => r.update()).catch(() => { });
 }
