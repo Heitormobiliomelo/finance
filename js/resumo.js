@@ -122,7 +122,7 @@ function cardCartao(st) {
     <button class="mini" data-ir="${sel.cartao === "mes" ? "cartao" : "estrategia"}" data-sub="${sel.cartao === "mes" ? "" : "cartao"}" aria-label="Abrir Cartão">
       <div class="tile-corpo" style="margin-top:0">
         <div><div class="rotulo">${sel.cartao === "mes" ? "Fatura fechada" : "Média de 12 meses"}</div>
-          <div class="valor num" style="font:600 28px/34px var(--font-rounded)">${brl(valor)}</div>
+          <div class="valor num" style="font:600 calc(28px * var(--esc))/calc(34px * var(--esc)) var(--font-rounded)">${brl(valor)}</div>
           <div class="linha num"><span class="${clsGasto(gap)}">${brlD(gap)}</span> vs meta de ${brlK(meta)}${sel.cartao === "12m" ? ` · ${acima} de ${fech.length} acima` : ""}</div></div>
         ${sparkline(fech.map((s) => s.fatura), { ref: meta, cor: "var(--face-cartao)" })}
       </div>
@@ -142,9 +142,9 @@ function cardInvest(st) {
   const varP = p.atual != null && p.anterior != null ? p.atual - p.anterior : null;
   const gap = cons && cons.carteira_pct != null && cons.benchmark_pct != null ? cons.carteira_pct - cons.benchmark_pct : null;
   const corpo = sel.invest === "mes"
-    ? `<div class="rotulo">Patrimônio B3</div><div class="valor num" style="font:600 28px/34px var(--font-rounded)">${brl(p.atual)}</div>
+    ? `<div class="rotulo">Patrimônio B3</div><div class="valor num" style="font:600 calc(28px * var(--esc))/calc(34px * var(--esc)) var(--font-rounded)">${brl(p.atual)}</div>
        <div class="linha num">${varP != null ? `<span class="${cls(varP)}">${brlD(varP)}</span> · ` : ""}TWR <span class="${cls(p.twr_mes_pct)}">${pct(p.twr_mes_pct)}</span></div>`
-    : `<div class="rotulo">Consolidado vs ${esc(cons?.benchmark_nome || "CDI")} · ${esc(cons?.janela || "12m")}</div><div class="valor num" style="font:600 28px/34px var(--font-rounded)">${pct(cons?.carteira_pct, 1)}</div>
+    : `<div class="rotulo">Consolidado vs ${esc(cons?.benchmark_nome || "CDI")} · ${esc(cons?.janela || "12m")}</div><div class="valor num" style="font:600 calc(28px * var(--esc))/calc(34px * var(--esc)) var(--font-rounded)">${pct(cons?.carteira_pct, 1)}</div>
        <div class="linha num"><span class="${cls(gap)}">${pp(gap)}</span> vs ${pct(cons?.benchmark_pct, 1)}</div>`;
   return `<div class="card">
     <div class="card-cab"><h3><span class="icone-face invest">${ICONE.invest}</span>Investimentos</h3>${segCard("sel-invest", [["mes", mesCurto(e.edicao)], ["12m", "12m"]], sel.invest)}</div>

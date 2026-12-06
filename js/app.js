@@ -46,6 +46,10 @@ let subAba = null;   // segmento dentro da aba: #cartao/plano
 // ---------- Estrutura ----------
 document.body.innerHTML = `
   <header class="navbar" id="navbar">
+    <div class="fonte" role="group" aria-label="Tamanho do texto">
+      <button class="btn-fonte" id="fonte-menor" aria-label="Diminuir texto">A</button>
+      <button class="btn-fonte maior" id="fonte-maior" aria-label="Aumentar texto">A</button>
+    </div>
     <div class="titulo-inline" id="titulo-inline"></div>
     <div class="acoes">
       <button class="btn-nav" id="btn-tarefas" aria-label="Tarefas">${ICONE.tarefas}<i class="badge" id="badge-tarefas" hidden></i></button>
@@ -123,6 +127,25 @@ function toast(txt, erro = false) {
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("visivel"), 2600);
 }
 on("status", ({ txt, erro }) => toast(txt, erro));
+
+// ---------- Tamanho do texto ----------
+// Toda a tipografia do app é px × --esc (tokens e CSS); barra, tab bar e eixos dos gráficos ficam fixos.
+// Fica no aparelho fora do prefixo dos dados: sair da conta não desfaz a preferência de leitura.
+const ESCALAS = [0.85, 0.92, 1, 1.1, 1.2, 1.3];
+const CHAVE_FONTE = "financas.fonte";
+let nivelFonte = (() => { try { const i = ESCALAS.indexOf(+localStorage.getItem(CHAVE_FONTE)); return i < 0 ? ESCALAS.indexOf(1) : i; } catch { return ESCALAS.indexOf(1); } })();
+function aplicarFonte(avisar = false) {
+  const e = ESCALAS[nivelFonte];
+  document.documentElement.style.setProperty("--esc", e);
+  $("#fonte-menor").disabled = nivelFonte === 0;
+  $("#fonte-maior").disabled = nivelFonte === ESCALAS.length - 1;
+  try { localStorage.setItem(CHAVE_FONTE, e); } catch { /* modo privado */ }
+  if (avisar) toast(`Texto ${Math.round(e * 100)}%${e === 1 ? " (padrão)" : ""}`);
+}
+const mudarFonte = (d) => { const n = Math.max(0, Math.min(ESCALAS.length - 1, nivelFonte + d)); if (n === nivelFonte) return; nivelFonte = n; aplicarFonte(true); };
+$("#fonte-menor").addEventListener("click", () => mudarFonte(-1));
+$("#fonte-maior").addEventListener("click", () => mudarFonte(+1));
+aplicarFonte();
 on("registro", badge);
 on("ir", ({ aba: a, sub }) => ir(a, { sub }));   // botões de ação de qualquer tela
 

@@ -503,7 +503,7 @@ function teseHtml(e) {
       <div class="ponte num" style="border:0;margin:0;padding:0">
         <div><span>Pontuação</span><b>${t.pontuacao ?? "n/d"}</b></div>
         <div><span>Mês anterior</span><b>${t.anterior ?? "n/d"}${delta ? ` <small class="${cls(delta)}">(${delta > 0 ? "+" : "−"}${Math.abs(delta)})</small>` : ""}</b></div>
-        <div><span>Faixa</span><b style="font-size:15px">${esc((t.faixa || "n/d").replace(/\s*\(em teste\)/i, ""))}</b></div>
+        <div><span>Faixa</span><b style="font-size:calc(15px * var(--esc))">${esc((t.faixa || "n/d").replace(/\s*\(em teste\)/i, ""))}</b></div>
       </div>
       ${t.gatilho ? callout(t.aceso ? "Gatilho aceso na letra." : "Gatilho.", esc(t.gatilho), t.aceso ? "warn" : "tint") : ""}
       ${t.proximo ? `<p class="rodape-secao" style="margin:10px 0 0"><b>Próximo evento.</b> ${esc(t.proximo)}</p>` : ""}
@@ -826,7 +826,7 @@ export function telaPremissas(el, e) {
   el.innerHTML = `
     <div class="card heroi">
       <div class="rotulo">Carteira alvo</div>
-      <div class="valor num" style="font-size:30px;line-height:36px">RV ${pctAbs(somaRV, 1)} · RF ${pctAbs(P.alocacao.rf, 1)}</div>
+      <div class="valor num" style="font-size:calc(30px * var(--esc));line-height:1.2">RV ${pctAbs(somaRV, 1)} · RF ${pctAbs(P.alocacao.rf, 1)}</div>
       <div class="split" role="img" aria-label="Alocação alvo">${["rf", "brasil", "eua", "china"].map((k) => `<i style="width:${P.alocacao[k]}%;background:${COR_CL[k]}"></i>`).join("")}</div>
       <div class="legenda num">${["rf", "brasil", "eua", "china"].map((k) => `<span><i style="background:${COR_CL[k]}"></i>${ROT_CL[k]} <b style="color:var(--label)">${pctAbs(P.alocacao[k], 1)}</b></span>`).join("")}</div>
       <div class="ponte num">
