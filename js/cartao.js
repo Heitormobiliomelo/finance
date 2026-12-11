@@ -116,12 +116,50 @@ export const comprometido = (e, ym) => compromissos(e).find((p) => p.mes === ym)
  *  depois da edição ("Parcela 1/N" no histórico ou na fatura aberta). O que `parcelas_futuras` tiver a mais que
  *  a soma das compras do report vira a linha "Outras parcelas do report", para o total de cada mês bater com
  *  o comprometido. Retorna { meses: [{ mes, itens, total }], compras: [{ nome, cat, v, fim, N, origem, por }] }. */
+// v0.9.9: compra parcelada cancelada. O Nubank devolve o que já cobrou num "Estorno de compra" (muitas vezes sem o
+// nome da loja) e apaga as parcelas futuras; o report do mês e o Open Finance continuam projetando todas. Liga o
+// estorno à compra pelo valor: estorno = parcela × parcelas já cobradas (1 a 2 meses antes ou no mesmo mês).
+const baseNome = (t) => String(t || "").replace(/\s*-?\s*parcela\s+\d+\s*\/\s*\d+\s*$/i, "").replace(/\s+\d+\s*\/\s*\d+\s*$/, "").trim();
+const chaveNome = (t) => baseNome(t).toLowerCase().replace(/[^a-z0-9*]/g, "");
+export function parcelasCanceladas() {
+  const h = estado.historicoCartao || {};
+  const fontes = Object.keys(h).filter((m) => h[m]?.l?.length).map((m) => ({ mes: m, l: h[m].l }));
+  for (const a of estado.pluggy?.aberta || []) if (a?.mes && Array.isArray(a.linhas) && !fontes.some((f) => f.mes === a.mes)) fontes.push({ mes: a.mes, l: a.linhas });
+  fontes.sort((a, b) => a.mes.localeCompare(b.mes));
+  const out = [];
+  for (const f of fontes) {
+    for (const [, t, v0] of f.l) {
+      const v = +v0 || 0;
+      if (v >= 0 || !/^estorno\b/i.test(String(t || "").trim()) || /\biof\b/i.test(t)) continue;
+      const dev = -v, loja = String(t).replace(/^estorno\s+(de\s+)?/i, "").replace(/\s*-\s*nupay$/i, "").trim();
+      const generico = !loja || /^compra$/i.test(loja);
+      let achou = null;
+      for (const g of fontes.filter((x) => x.mes <= f.mes && x.mes >= somaMeses(f.mes, -2)).reverse()) {
+        for (const [, tl, vl0] of g.l) {
+          const m = String(tl || "").match(/parcela\s+(\d+)\s*\/\s*(\d+)/i), vl = +vl0 || 0;
+          if (!m || vl <= 0 || +m[1] >= +m[2]) continue;
+          if (!generico && !chaveNome(tl).startsWith(chaveNome(loja).slice(0, 6))) continue;
+          if (Math.abs(dev - vl * +m[1]) > 0.05) continue;
+          achou = { nome: baseNome(tl), chave: chaveNome(tl), v: vl, n: +m[1], N: +m[2], mes: f.mes, estorno: dev };
+          break;
+        }
+        if (achou) break;
+      }
+      if (achou && !out.some((x) => x.chave === achou.chave && Math.abs(x.v - achou.v) < 1)) out.push(achou);
+    }
+  }
+  return out;
+}
+const ehCancelada = (cancel, nome, v) => cancel.find((x) => x.chave === chaveNome(nome) && Math.abs(x.v - v) <= 1);
+
 export function agendaParcelas(e) {
-  const porMes = new Map(), compras = [];
+  const porMes = new Map(), compras = [], cancel = parcelasCanceladas(), cortado = {};
   const add = (c, mes, n) => { if (mes <= e.edicao) return; (porMes.get(mes) || porMes.set(mes, []).get(mes)).push({ ...c, n }); c.por[mes] = (c.por[mes] || 0) + c.v; };
   for (const r of e.recorrentes || []) {
     const N = +r.total || 0, v = +r.valor || 0;
     if (!r.fim || !v || r.fim <= e.edicao) continue;
+    const x = ehCancelada(cancel, r.estabelecimento, v);
+    if (x) { for (let m = somaMeses(e.edicao, 1); m <= r.fim; m = somaMeses(m, 1)) if (m > x.mes) cortado[m] = (cortado[m] || 0) + v; continue; }
     const c = { nome: r.estabelecimento || "Compra parcelada", cat: r.categoria || "", v, fim: r.fim, N, origem: "report", por: {} };
     for (let m = somaMeses(e.edicao, 1); m <= r.fim; m = somaMeses(m, 1)) add(c, m, N ? N - difMeses(m, r.fim) : null);
     compras.push(c);
@@ -135,6 +173,7 @@ export function agendaParcelas(e) {
     for (const [, t, v0, cat] of f.l) {
       const m = String(t || "").match(/parcela\s+(\d+)\s*\/\s*(\d+)/i), v = +v0 || 0;
       if (!m || +m[1] !== 1 || +m[2] < 2 || !v) continue;
+      if (ehCancelada(cancel, t, v)) continue;
       const N = +m[2], fim = somaMeses(f.mes, N - 1);
       const c = { nome: String(t).replace(/\s*-?\s*parcela\s+\d+\s*\/\s*\d+\s*$/i, "").trim(), cat: cat || "", v, fim, N, origem: "nova", desde: f.mes, por: {} };
       for (let k = 1; k < N; k++) add(c, somaMeses(f.mes, k), k + 1);
@@ -144,7 +183,7 @@ export function agendaParcelas(e) {
   for (const p of e.parcelas_futuras || []) {
     if (p.mes <= e.edicao) continue;
     const doReport = (porMes.get(p.mes) || []).filter((x) => x.origem === "report").reduce((s, x) => s + x.v, 0);
-    const resto = Math.round((+p.valor || 0) - doReport);
+    const resto = Math.round((+p.valor || 0) - doReport - (cortado[p.mes] || 0));
     if (Math.abs(resto) >= 5) {
       let c = compras.find((x) => x.origem === "outras");
       if (!c) { c = { nome: "Outras parcelas do report", cat: "sem detalhe por compra", v: 0, fim: p.mes, N: null, origem: "outras", por: {} }; compras.push(c); }
@@ -157,7 +196,7 @@ export function agendaParcelas(e) {
     return { mes, itens, total: Math.round(itens.reduce((s, x) => s + x.v, 0)) };
   });
   compras.sort((a, b) => (a.origem === "outras") - (b.origem === "outras") || a.fim.localeCompare(b.fim) || b.v - a.v);
-  return { meses, compras };
+  return { meses, compras, canceladas: cancel.filter((x) => somaMeses(x.mes, x.N - x.n) > e.edicao) };
 }
 /** Nome de loja da fatura quebra depois de "*" (Mercadolivre*Loja), não no meio da palavra. */
 const quebra = (t) => esc(t).replace(/\*/g, "*<wbr>");
@@ -496,7 +535,7 @@ export function telaParcelas(el, e, opts = {}) {
   const colsTodas = ag.meses.filter((m) => m.mes >= alvo).map((m) => m.mes);
   const cols = colsTodas.slice(0, 12), depois = colsTodas.slice(12);
   const linhasCal = ag.compras.filter((c) => colsTodas.some((m) => c.por[m]));
-  const cel = (v) => (v ? Math.round(v).toLocaleString("pt-BR") : "");
+  const cel = (v) => (v ? `<span data-din>${Math.round(v).toLocaleString("pt-BR")}</span>` : "");   // data-din: some no modo privado
 
   el.innerHTML = `
     <div class="card heroi">
@@ -507,6 +546,7 @@ export function telaParcelas(el, e, opts = {}) {
       <div class="grafico" id="g-cauda"></div>
       <div class="legenda"><span><i class="hachura" style="--c:var(--serie-neutra)"></i>Parcelas</span>${fut.some((p) => p.lancado) ? `<span><i style="background:var(--serie-1)"></i>Já lançado</span>` : ""}<span><i style="background:var(--bom-soft);box-shadow:inset 0 0 0 1px var(--bom)"></i>Livre até a meta</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div>
     </div>
+    ${ag.canceladas.length ? `<div class="callout tint"><b>${ag.canceladas.length === 1 ? "Compra parcelada cancelada" : "Compras parceladas canceladas"}.</b> ${ag.canceladas.map((x) => `${quebra(x.nome)} (${x.N}x de ${brl(x.v)}): estorno de ${brl(x.estorno)} em ${mesCurto(x.mes)}`).join("; ")}. As parcelas restantes saíram das próximas faturas, mesmo que o report e o Open Finance ainda as listem.</div>` : ""}
 
     <section class="secao">
       <div class="secao-cab"><h2>Fatura a fatura</h2><span class="acessorio">toque no gráfico ou nas setas</span></div>

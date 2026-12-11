@@ -1,5 +1,6 @@
 // Bootstrap: navegação por abas (com hash, para o botão voltar do Android), navigation bar
 // que colapsa o large title ao rolar, ajustes, atualização e service worker.
+import { privado, definirPrivado, aoMudarPrivado } from "./privacidade.js";   // primeiro: mascara desde a 1ª pintura
 import { $, $$, esc, ICONE, DEMO, FACES, estado, temDados, atualizarTudo, on, sair, abrirSheet, dataCurta, mesCurto, CFG, temToken } from "./core.js";
 import { ultimoReport, carregarListaDemo } from "./report.js";
 import { renderResumo } from "./resumo.js";
@@ -52,6 +53,7 @@ document.body.innerHTML = `
       <button class="btn-fonte" id="fonte-menor" aria-label="Diminuir texto">A</button>
       <button class="btn-fonte maior" id="fonte-maior" aria-label="Aumentar texto">A</button>
       <button class="btn-fonte btn-tema" id="btn-tema"></button>
+      <button class="btn-fonte btn-tema" id="btn-privado" aria-pressed="false"></button>
     </div>
     <div class="titulo-inline" id="titulo-inline"></div>
     <div class="acoes">
@@ -196,6 +198,21 @@ $("#btn-tema").addEventListener("click", () => {
 });
 mqEscuro.addEventListener("change", pintarTema);
 pintarTema();
+
+// ---------- Modo privado (v0.9.9): olho esconde valores para usar em público ----------
+function pintarPrivado() {
+  const b = $("#btn-privado"), v = privado();
+  b.innerHTML = v ? ICONE.olhoFechado : ICONE.olho;
+  b.setAttribute("aria-pressed", String(v));
+  b.setAttribute("aria-label", v ? "Mostrar valores" : "Esconder valores");
+  b.title = v ? "Mostrar valores" : "Esconder valores";
+}
+$("#btn-privado").addEventListener("click", () => {
+  definirPrivado(!privado());
+  toast(privado() ? "Valores escondidos" : "Valores visíveis");
+});
+aoMudarPrivado(pintarPrivado);
+pintarPrivado();
 on("registro", badge);
 on("ir", ({ aba: a, sub }) => ir(a, { sub }));   // botões de ação de qualquer tela
 

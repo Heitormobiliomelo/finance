@@ -9,7 +9,8 @@
 import { $, esc, brl, brlK, brlD, pct, pctAbs, pp, n1, mesCurto, estado } from "./core.js";
 import { barras, linhas, kEixo } from "./charts.js";
 import { bullet, halteres, divergente, cascata, concentracao, submerso } from "./viz.js";
-import { metaDe, partesMeta, rotGap, compromissos } from "./cartao.js";
+import { metaDe, partesMeta, rotGap, compromissos, agendaParcelas } from "./cartao.js";
+import { textoReal } from "./privacidade.js";
 import { exposicao, premissas } from "./investimentos.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -242,9 +243,10 @@ function cartaoCauda(e, el, inserir) {
   const fut = compromissos(e).slice(0, 12);
   if (!fut.length) return;
   // Trava de consistência: se o gráfico do Cowork existe e os valores dele não batem com os do app, vale o report.
-  const orig = [...el.querySelectorAll(".rsvg svg text")].map((t) => valorBR(t.textContent)).filter((v) => v != null && v > 0);
+  const orig = [...el.querySelectorAll(".rsvg svg text")].map((t) => valorBR(textoReal(t))).filter((v) => v != null && v > 0);
   const bate = (v) => orig.some((o) => Math.abs(o - v) <= Math.max(2, v * 0.01));
-  if (orig.length && !fut.slice(0, 3).every((p) => bate(p.parcelas))) return;
+  // Exceção (v0.9.9): compra parcelada cancelada por estorno que o report ainda projeta; aí o app sabe mais.
+  if (orig.length && !agendaParcelas(e).canceladas.length && !fut.slice(0, 3).every((p) => bate(p.parcelas))) return;
   const l0 = fut[0].lancado ? ` (${brlK(fut[0].lancado)} já lançados na fatura aberta)` : "";
   const b = bloco({ titulo: "Parcelas já contratadas contra a meta", sub: `Próxima fatura: ${brlK(fut[0].valor)} já comprometidos${l0}, ${brlK(Math.max(0, metaDe(e, fut[0].mes) - fut[0].valor))} livres para gasto novo. Hachurado = contratado; azul = já lançado; verde = livre até a meta.`,
     html: `<div class="grafico"></div>` });
