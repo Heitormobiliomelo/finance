@@ -336,3 +336,35 @@ details.cel .mais b { display: block; color: var(--label); font: var(--t-footnot
 .estado-face { text-align: center; padding: var(--s8) var(--s4); color: var(--label-2); font: var(--t-callout); }
 .estado-face b { display: block; color: var(--label); font: var(--t-headline); margin-bottom: var(--s1); }
 .rodape a { display: inline-block; padding: 12px 2px; margin: -12px 0; }
+
+/* v0.9.7 · Parcelas: fatura a fatura e calendário compra × mês */
+.fatura-fut { padding: var(--s3) var(--s4) var(--s2); }
+.fut-cab { display: flex; align-items: center; gap: var(--s2); }
+.fut-tit { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.fut-tit b { font: var(--t-headline); }
+.fut-tit span { font: var(--t-footnote); color: var(--label-2); }
+.fut-seta { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r-pill); background: var(--fill-3); color: var(--tint); cursor: pointer; }
+.fut-seta .chev { width: 8px; height: 14px; stroke: currentColor; stroke-width: 2.5; fill: none; transform: rotate(180deg); }
+.fut-seta.prox .chev { transform: none; }
+.fut-seta:disabled { color: var(--label-3); opacity: .5; cursor: default; }
+.fut-resumo { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: var(--s2) 0 var(--s3); font: var(--t-subhead); color: var(--label-2); }
+.fut-resumo b { color: var(--label); }
+.fut-lista { margin: 0 calc(-1 * var(--s4)); border-radius: 0; background: transparent; }
+.cal-parc td { vertical-align: top; }
+.cal-parc td:first-child { white-space: normal; min-width: 9em; max-width: 13em; }
+.cal-parc td .t { font: var(--t-subhead); color: var(--label); overflow-wrap: break-word; }
+.cal-parc td .d { font: var(--t-caption1); color: var(--label-2); margin-top: 1px; }
+.cal-parc td.ult { font-weight: 600; color: var(--label); }
+.cal-parc td:not(:first-child) { color: var(--label-2); }
+.cal-parc td.falta, .cal-parc tfoot td { font-weight: 600; color: var(--label); }
+.cal-parc tfoot td { border-top: 1px solid var(--separator); }
+.cal-parc tr.outras td .t { color: var(--label-2); font-style: italic; }
+
+/* v0.9.7 · Cripto */
+.cripto-par { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: var(--s3) var(--s4); margin-top: var(--s2); }
+.cripto-par > div { display: flex; flex-direction: column; gap: 2px; }
+.cripto-par b { font: var(--t-metric); }
+.cripto-par .d { font: var(--t-footnote); color: var(--label-2); }
+.cripto-nome { display: inline-flex; align-items: center; gap: 6px; font: var(--t-subhead); color: var(--label-2); }
+.cripto-nome i { width: 10px; height: 10px; border-radius: 50%; }
+.tabela tr.ref td { color: var(--label-2); }

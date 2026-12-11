@@ -281,6 +281,10 @@ function desenhar(el, face, r, rep, secoes, lista, irSub, titulo, sub) {
     </div>`;
   if (atual?.tipo === "app") atual.render($("#rpt-secao", el));
   else if (atual) enriquecerSecao($("#rpt-secao", el), face, atual, r.mes);   // gráficos nativos (v0.9)
+  // v0.9.7: a seção do report que fala de parcelas leva direto à visão fatura a fatura do app.
+  const kFut = secoes.findIndex((x) => x.tipo === "app" && x.curto === "Faturas futuras");
+  if (atual?.tipo === "html" && kFut >= 0 && /parcela/i.test(atual.titulo)) $("#rpt-secao", el).insertAdjacentHTML("beforeend",
+    `<button class="cel rpt-link" data-s="${kFut + 1}"><div class="principal"><div class="t">Ver fatura a fatura</div><div class="d">Cada parcela em cada fatura futura, compra a compra, e o calendário</div></div><div class="direita"><svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg></div></button>`);
   $$("[data-s]", el).forEach((b) => b.addEventListener("click", () => {
     s.secao = +b.dataset.s;
     history.replaceState(null, "", `#${face}${s.secao ? "/s" + s.secao : ""}`);   // sem redesenhar a aba inteira

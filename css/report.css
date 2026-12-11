@@ -208,3 +208,8 @@ ol.r-act > li::before {
 /* Nota ou legenda dentro do wrapper não rola junto com as colunas. */
 .tabela > :not(table), .rtab > :not(table) { position: sticky; left: 0; }
 .tabela.rola:not(.fim), .rtab.rola:not(.fim) { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), rgba(0,0,0,.25)); mask-image: linear-gradient(to right, #000 calc(100% - 28px), rgba(0,0,0,.25)); }
+
+/* v0.9.7: atalho da seção de parcelas do report para a visão fatura a fatura do app */
+.rpt-link { margin-top: var(--s4); border-radius: var(--r-cell); background: var(--bg-2); border: 0; cursor: pointer; }
+.rpt-link .t { color: var(--tint); font-weight: 600; }
+.rpt-link .chev { width: 8px; height: 14px; stroke: var(--label-3); stroke-width: 2.5; fill: none; }

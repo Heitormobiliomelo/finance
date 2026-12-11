@@ -5,17 +5,18 @@ import { $, $$, esc, brl, brlC, brlD, brlK, pct, pp, cls, mesCurto, mesLongo, es
 import { barras, linhas, kEixo } from "./charts.js";
 import { submerso, concentracao } from "./viz.js";
 import { chips, segCard, ligar, ranking, metricas } from "./ui.js";
-import { telaParcelas, telaSimular, metaDe } from "./cartao.js";
+import { telaParcelas, telaSimular, metaDe, agendaParcelas } from "./cartao.js";
 import { telaPadroes } from "./padroes.js";
 import { telaVisao, telaAcoes, telaRF, telaGlobal, classe } from "./investimentos.js";
 import { historicoB3 } from "./b3.js";
 import { NATUREZA_DE } from "./taxonomia.js";
+import { telaCripto } from "./cripto.js";
 
 const SUBS = {
   c: [["gastos", "Gastos"], ["padroes", "Padrões"], ["parcelas", "Parcelas"], ["simular", "Simular"]],
-  i: [["historico", "Histórico"], ["ativos", "Ativos"], ["movimentos", "Movimentos"], ["visao", "Carteira hoje"], ["acoes", "Ações"], ["rf", "Renda fixa"], ["global", "Global"]],
+  i: [["historico", "Histórico"], ["ativos", "Ativos"], ["movimentos", "Movimentos"], ["visao", "Carteira hoje"], ["acoes", "Ações"], ["rf", "Renda fixa"], ["global", "Global"], ["cripto", "Cripto"]],
 };
-const PERIODOS = [["1m", "1 mês"], ["3m", "3 meses"], ["6m", "6 meses"], ["12m", "12 meses"], ["ano", "Este ano"], ["24m", "24 meses"], ["tudo", "Tudo"], ["per", "De… até…"]];
+const PERIODOS = [["fut", "Futuras"], ["1m", "1 mês"], ["3m", "3 meses"], ["6m", "6 meses"], ["12m", "12 meses"], ["ano", "Este ano"], ["24m", "24 meses"], ["tudo", "Tudo"], ["per", "De… até…"]];
 const F = Object.assign({
   c: { per: "1m", mes: null, v094: true, de: null, ate: null, cats: [], tipo: "tudo", q: "", ordem: "valor", ver: 40 },
   i: { per: "24m", de: null, ate: null, classe: "tudo", tipoAtivo: "todos", q: "", mov: "neg", vendidos: true },
@@ -50,6 +51,7 @@ export function renderExplorar(el, sub, irSub) {
     return ({ padroes: telaPadroes, parcelas: telaParcelas, simular: telaSimular })[s](corpo, e);
   }
   const e = estado.faces.investimentos.edicao;
+  if (s === "cripto") return telaCripto(corpo);   // cotações públicas: funciona até sem edição
   if (s === "historico" || s === "ativos" || s === "movimentos") return comB3(corpo, () => ({ historico: telaHistorico, ativos: telaAtivos, movimentos: telaMovimentos })[s](corpo, re));
   if (!e) return semEdicao(corpo, "de investimentos");
   ({ visao: telaVisao, acoes: telaAcoes, rf: telaRF, global: telaGlobal })[s](corpo, e);
@@ -70,8 +72,11 @@ function periodo(meses, f) {
   }
   return [prim, ult];
 }
-function filtroPeriodo(meses, f, de, ate, ab = null) {
-  return `${chips("per", PERIODOS.filter(([k]) => k !== "1m" || f === F.c).map(([k, r]) => ({ k, rot: r })), f.per)}
+function filtroPeriodo(meses, f, de, ate, ab = null, fut = null) {
+  return `${chips("per", PERIODOS.filter(([k]) => (k !== "1m" && k !== "fut") || f === F.c).map(([k, r]) => ({ k, rot: r })), f.per)}
+    ${f.per === "fut" && fut?.length ? `<div class="periodo-custom">
+      <label>Fatura <select id="per-fut"><option value="" ${!f.mesFut ? "selected" : ""}>Todas as futuras (${fut.length})</option>${fut.map((m) => `<option value="${m}" ${m === f.mesFut ? "selected" : ""}>${mesLongo(m)}</option>`).join("")}</select></label>
+    </div>` : ""}
     ${f.per === "1m" ? `<div class="periodo-custom">
       <label>Fatura <select id="per-mes">${ab ? `<option value="${ab.mes}" ${ab.mes === de ? "selected" : ""}>${mesLongo(ab.mes)} · ${ab.fechada ? "fechada, sem CSV" : "aberta, parcial"}</option>` : ""}${meses.slice().reverse().map((m) => `<option value="${m}" ${m === de ? "selected" : ""}>${mesLongo(m)}</option>`).join("")}</select></label>
     </div>` : ""}
@@ -83,6 +88,7 @@ function filtroPeriodo(meses, f, de, ate, ab = null) {
 function ligarPeriodo(el, f, re) {
   ligar(el, "per", (k) => { f.per = k; salvar(); re(); });
   $("#per-mes", el)?.addEventListener("change", (ev) => { f.mes = ev.target.value; salvar(); re(); });
+  $("#per-fut", el)?.addEventListener("change", (ev) => { f.mesFut = ev.target.value || null; re(); });
   $("#per-de", el)?.addEventListener("change", (ev) => { f.de = ev.target.value; salvar(); re(); });
   $("#per-ate", el)?.addEventListener("change", (ev) => { f.ate = ev.target.value; salvar(); re(); });
 }
@@ -112,10 +118,24 @@ function telaGastos(el, re) {
   // v0.9.5: a fatura ainda sem CSV (aberta, do Open Finance) entra só quando escolhida em "1 mês": é parcial e
   // não se mistura com as fechadas nos outros períodos nem é julgada contra a meta.
   const ab = faturaAberta(), f = F.c, usarAb = !!ab && f.per === "1m" && f.mes === ab.mes;
-  const h = usarAb ? { ...h0, [ab.mes]: { l: ab.l } } : h0;
-  const [de, ate] = usarAb ? [ab.mes, ab.mes] : periodo(meses, f), noPer = usarAb ? [ab.mes] : meses.filter((m) => m >= de && m <= ate);
+  const e = estado.faces.cartao.edicao;
+  // v0.9.7: "Futuras" = as faturas depois da última com lançamento real (fechada ou aberta), só com as parcelas já
+  // contratadas, compra a compra (a mesma agenda da aba Parcelas). Todos os filtros abaixo valem para elas.
+  const ultReal = [meses[meses.length - 1], ab?.mes].filter(Boolean).sort().pop();
+  const ag = e ? agendaParcelas(e).meses.filter((x) => x.mes > ultReal) : [];
+  const usarFut = f.per === "fut";
+  if (usarFut && f.mesFut && !ag.some((x) => x.mes === f.mesFut)) f.mesFut = null;
+  const agSel = f.mesFut ? ag.filter((x) => x.mes === f.mesFut) : ag;
+  const h = usarFut ? Object.fromEntries(agSel.map((x) => [x.mes, { l: x.itens.map((it) => ["", it.n && it.N ? `${it.nome} - Parcela ${it.n}/${it.N}` : it.nome, it.v, it.origem === "outras" ? "Sem detalhe" : it.cat || "Diversos"]) }]))
+    : usarAb ? { ...h0, [ab.mes]: { l: ab.l } } : h0;
+  const [de, ate] = usarFut ? [agSel[0]?.mes, agSel[agSel.length - 1]?.mes] : usarAb ? [ab.mes, ab.mes] : periodo(meses, f);
+  const noPer = usarFut ? agSel.map((x) => x.mes) : usarAb ? [ab.mes] : meses.filter((m) => m >= de && m <= ate);
+  if (usarFut && !noPer.length) {
+    el.innerHTML = `${filtroPeriodo(meses, f, de, ate, ab, [])}<div class="estado-face"><b>Nenhuma parcela nas próximas faturas</b>Depois de ${esc(mesLongo(ultReal))} não há compra parcelada a cair.</div>`;
+    ligarPeriodo(el, f, re); return;
+  }
   const q = semAcento(f.q);
-  const todos = noPer.flatMap((m) => h[m].l.map(([d, t, v, c]) => ({ m, d, t, v, c, parc: PARC.test(t) })));
+  const todos = noPer.flatMap((m) => h[m].l.map(([d, t, v, c]) => ({ m, d, t, v, c, parc: usarFut || PARC.test(t) })));
   const bate = casa(q);
   const base = todos.filter((x) => (f.tipo === "tudo" || (f.tipo === "parc" ? x.parc : !x.parc)) && bate(semAcento(x.t)));
   const porCat = {};
@@ -124,11 +144,11 @@ function telaGastos(el, re) {
   f.cats = f.cats.filter((c) => porCat[c] != null);
   const sel = f.cats.length ? base.filter((x) => f.cats.includes(x.c)) : base;
   const tot = sel.reduce((s, x) => s + x.v, 0), nm = noPer.length;
-  const comMeta = !usarAb && !f.cats.length && !q && f.tipo === "tudo";
-  const e = estado.faces.cartao.edicao;
+  const comMeta = !usarAb && !usarFut && !f.cats.length && !q && f.tipo === "tudo";
 
   el.innerHTML = `
-    ${filtroPeriodo(meses, f, de, ate, ab)}
+    ${filtroPeriodo(meses, f, de, ate, ab, ag.map((x) => x.mes))}
+    ${usarFut ? `<div class="callout tint"><b>Faturas futuras: só as parcelas já contratadas.</b> Gasto novo ainda não existe, por isso a meta fica de fora; o espaço livre de cada mês está em Parcelas. A última parcela cai em ${esc(mesLongo(ag[ag.length - 1].mes))}.</div>` : ""}
     ${usarAb ? `<div class="callout tint"><b>Fatura ${ab.fechada ? "fechada, à espera do CSV" : "aberta"}, pelo Open Finance${ab.em ? ` (${esc(dataCurta(ab.em))})` : ""}.</b> ${ab.fechada ? "O total pode mudar quando o CSV chegar." : `Parcial: segue mudando até o fechamento do dia ${CFG.ciclo.cartao.fechamento}.`} Parcelas antigas aparecem como lançamentos, como na fatura do Nubank.</div>` : ""}
     ${busca("q-cartao", f.q, "Estabelecimento (ex.: ifood, uber, amazon)")}
     <div class="filtro-linha">${segCard("tipo", [["tudo", "Tudo"], ["avista", "À vista"], ["parc", "Parcelado"]], f.tipo)}</div>
@@ -138,12 +158,13 @@ function telaGastos(el, re) {
     </div>
 
     <div class="card">
-      <div class="card-cab"><h3>${esc(rotPeriodo(de, ate))}${usarAb ? " · parcial" : ""}</h3><span class="acessorio">${sel.length} lançamentos</span></div>
+      <div class="card-cab"><h3>${esc(rotPeriodo(de, ate))}${usarAb ? " · parcial" : usarFut ? " · contratado" : ""}</h3><span class="acessorio">${sel.length} ${usarFut ? "parcelas" : "lançamentos"}</span></div>
       ${metricas([
         { v: brl(tot), rot: "Total no período" },
         { v: brl(tot / nm), rot: "Média por fatura", d: `${nm} ${nm === 1 ? "fatura" : "faturas"}` },
         { v: sel.length ? brl(tot / sel.length) : "n/d", rot: "Ticket médio" },
-        { v: tot && todos.length ? pct((tot / todos.reduce((s, x) => s + x.v, 0)) * 100, 0).replace("+", "") : "n/d", rot: "Da fatura no período", d: f.cats.length || q || f.tipo !== "tudo" ? "fatia do filtro" : "tudo" },
+        usarFut ? { v: String(new Set(sel.map((x) => estabelecimento(x.t) + "|" + x.c)).size), rot: "Compras", d: "parceladas no filtro" }
+          : { v: tot && todos.length ? pct((tot / todos.reduce((s, x) => s + x.v, 0)) * 100, 0).replace("+", "") : "n/d", rot: "Da fatura no período", d: f.cats.length || q || f.tipo !== "tudo" ? "fatia do filtro" : "tudo" },
       ])}
       <div class="grafico" id="g-gastos"></div>
       <div class="leitura" id="l-gastos"></div>
@@ -156,11 +177,11 @@ function telaGastos(el, re) {
     <section class="secao"><div class="secao-cab"><h2>Onde mais gastou</h2><span class="acessorio">toque para buscar</span></div>
       <div class="card" id="rk-est">${ranking(topEst(sel).slice(0, 10).map((x) => ({ k: x.nome, rot: x.nome, sub: `${x.n}× · ${x.cat}`, v: Math.max(0, x.v), txt: brl(x.v) })))}</div></section>
 
-    <section class="secao"><div class="secao-cab"><h2>Lançamentos</h2>${segCard("ordem", [["valor", "Maiores"], ["data", "Recentes"]], f.ordem)}</div>
-      <div class="lista">${ordenar(sel, f.ordem).slice(0, f.ver).map((x) => `<div class="cel"><div class="principal"><div class="t">${esc(x.t)}</div><div class="d">${esc(dataBr(x.d))} · ${esc(x.c)}${x.m !== (x.d || "").slice(0, 7) ? ` · fatura ${esc(mesCurto(x.m))}` : ""}</div></div><div class="direita num ${x.v < 0 ? "pos" : ""}">${brlC(x.v)}</div></div>`).join("") || `<div class="cel"><div class="principal"><div class="d">Nada com esses filtros.</div></div></div>`}</div>
+    <section class="secao"><div class="secao-cab"><h2>${usarFut ? "Parcelas" : "Lançamentos"}</h2>${segCard("ordem", [["valor", "Maiores"], ["data", usarFut ? "Por fatura" : "Recentes"]], f.ordem)}</div>
+      <div class="lista">${ordenar(sel, f.ordem, usarFut).slice(0, f.ver).map((x) => `<div class="cel"><div class="principal"><div class="t">${esc(x.t)}</div><div class="d">${[dataBr(x.d), x.c, x.m !== (x.d || "").slice(0, 7) ? `fatura ${mesCurto(x.m)}` : ""].filter(Boolean).map(esc).join(" · ")}</div></div><div class="direita num ${x.v < 0 ? "pos" : ""}">${brlC(x.v)}</div></div>`).join("") || `<div class="cel"><div class="principal"><div class="d">Nada com esses filtros.</div></div></div>`}</div>
       ${sel.length > f.ver ? `<button class="btn-texto" id="ver-mais">Mostrar mais ${Math.min(80, sel.length - f.ver)} de ${sel.length - f.ver}</button>` : ""}
     </section>
-    <p class="rodape-secao">Categorias pela taxonomia do pipeline do cartão (a mesma do JSON do report). O report do Cowork pode separar pontuais e reclassificar com o que você confirmou; aqui é a regra automática, lançamento por lançamento, de ${noPer.length} ${noPer.length === 1 ? "fatura" : "faturas"}.</p>`;
+    <p class="rodape-secao">${usarFut ? "Parcelas das compras do report e das parceladas depois dele (mesma agenda da aba Parcelas). " : ""}Categorias pela taxonomia do pipeline do cartão (a mesma do JSON do report). O report do Cowork pode separar pontuais e reclassificar com o que você confirmou; aqui é a regra automática, lançamento por lançamento, de ${noPer.length} ${noPer.length === 1 ? "fatura" : "faturas"}.</p>`;
 
   ligarPeriodo(el, f, re);
   ligarBusca(el, "q-cartao", f, re);
@@ -182,10 +203,11 @@ function telaGastos(el, re) {
   barras($("#g-gastos", el), porMes.map((p) => ({ rotulo: mesCurto(p.m), partes: [{ v: p.v, cor: "var(--serie-1)" }] })), {
     fmtEixo: kEixo, altura: 180, aria: "Gasto por fatura no período",
     metasItens: comMeta && e ? porMes.map((p) => metaDe(e, p.m)) : null, metaRotulo: "meta",
+    selecionado: usarFut ? 0 : undefined,   // futuras: abre na próxima fatura
     aoSelecionar: (i) => {
       const p = porMes[i], meta = comMeta && e ? metaDe(e, p.m) : null;
       const top = Object.entries(sel.filter((x) => x.m === p.m).reduce((o, x) => ((o[x.c] = (o[x.c] || 0) + x.v), o), {})).sort((a, b) => b[1] - a[1])[0];
-      leg.innerHTML = `<div class="quando">Fatura de ${esc(mesLongo(p.m))}</div><div class="linhas num"><span><b>${brl(p.v)}</b></span><span>${p.n} lançamentos</span>${meta ? `<span class="${p.v > meta ? "neg" : "pos"}">${brlD(p.v - meta)} vs meta</span>` : ""}${top && !f.cats.length ? `<span>${esc(top[0])} ${brl(top[1])}</span>` : ""}</div>`;
+      leg.innerHTML = `<div class="quando">Fatura de ${esc(mesLongo(p.m))}${usarFut ? " · contratado" : ""}</div><div class="linhas num"><span><b>${brl(p.v)}</b></span><span>${p.n} ${usarFut ? (p.n === 1 ? "parcela" : "parcelas") : p.n === 1 ? "lançamento" : "lançamentos"}</span>${meta ? `<span class="${p.v > meta ? "neg" : "pos"}">${brlD(p.v - meta)} vs meta</span>` : ""}${top && !f.cats.length ? `<span>${esc(top[0])} ${brl(top[1])}</span>` : ""}</div>`;
     },
   });
 }
@@ -194,7 +216,7 @@ function topEst(xs) {
   xs.forEach((x) => { const k = estabelecimento(x.t); (o[k] ||= { nome: k, v: 0, n: 0, cat: x.c }); o[k].v += x.v; o[k].n++; });
   return Object.values(o).sort((a, b) => b.v - a.v);
 }
-const ordenar = (xs, o) => [...xs].sort((a, b) => (o === "data" ? String(b.d).localeCompare(String(a.d)) || b.v - a.v : b.v - a.v));
+const ordenar = (xs, o, fut = false) => [...xs].sort((a, b) => (o !== "data" ? b.v - a.v : fut ? a.m.localeCompare(b.m) || b.v - a.v : String(b.d).localeCompare(String(a.d)) || b.v - a.v));
 const dataBr = (iso) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : iso || "");
 
 // =====================================================================

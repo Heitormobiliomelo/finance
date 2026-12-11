@@ -80,7 +80,7 @@ function padrao(e) {
     alocacao: { brasil: r05(x.pct.brasil), eua: r05(x.pct.eua + x.pct.outros), china: Math.min(3, r05(x.pct.china)) },
     rf: { ipca: Math.round(x.rfPct.ipca), pre: prePct },
     banda: 2,
-    limites: { acao_max: 4, sem_fgc_max: 25, mcmv_max: 15 },
+    limites: { acao_max: 4, sem_fgc_max: 25, mcmv_max: 15, cripto_max: 0 },
     execucao: { teto_vendas: 20000, sem_aporte_acoes: true, trocas_mes: 2, votos_min: 5, limiar_vol: 10, custo_bps: 25, aporte_mensal: null, modo_troca: "saiu" },
     retornos: { cdi: 13.7, pre: 14.5, ipca: 12, brasil: 15, eua: 10, china: 10 },
   };
@@ -820,6 +820,7 @@ const DEF = [
     { c: "limites.acao_max", rot: "Teto por ação", d: "ETF fora da conta", passo: 0.5, min: 1, max: 20, fmt: "%" },
     { c: "limites.sem_fgc_max", rot: "Teto de crédito sem FGC", d: "debêntures, CRI, CRA", passo: 1, min: 0, max: 60, fmt: "%" },
     { c: "limites.mcmv_max", rot: "Teto do fator MCMV", d: "construtoras e crédito imobiliário", passo: 1, min: 0, max: 40, fmt: "%" },
+    { c: "limites.cripto_max", rot: "Teto de cripto", d: "bitcoin e ethereum; 0 = só acompanhar", passo: 0.5, min: 0, max: 6, fmt: "%" },
   ] },
   { g: "Execução", nota: "Como as trocas da aba Ações são calculadas.", itens: [
     { c: "execucao.aporte_mensal", rot: "Aporte mensal", d: "", passo: 500, min: 0, max: 100000, fmt: "R$", auto: true },

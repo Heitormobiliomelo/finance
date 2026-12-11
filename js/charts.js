@@ -111,6 +111,7 @@ export function barras(cont, itens, opts = {}) {
   alvo.addEventListener("pointerdown", mover);
   alvo.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse" || ev.buttons) mover(ev); });
   sel(opts.selecionado ?? n - 1);
+  return sel;   // v0.9.7: quem chama pode mudar a seleção (setas)
 }
 
 /**

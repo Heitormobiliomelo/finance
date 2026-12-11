@@ -7,6 +7,7 @@ import { $, $$, esc, brl, brlD, brlK, brlMil, pctAbs, clsGasto, mesCurto, mesLon
 import { barras, kEixo } from "./charts.js";
 import { bullet } from "./viz.js";
 import { chips, segCard, ligar, ligarIr, ranking, capsulas, metricas, callout, acaoLinha, anel } from "./ui.js";
+import { categorizar } from "./taxonomia.js";
 
 const SUBS = [["mes", "Mês"], ["orcamento", "Orçamento"], ["parcelas", "Parcelas"], ["simular", "Simular"]];
 const ALIAS = { tendencia: "orcamento", plano: "simular" };   // rotas antigas continuam funcionando
@@ -80,8 +81,10 @@ const fechados = (e) => (e.serie || []).filter((s) => s.status === "fechado");
  *  própria fatura (à vista + primeira parcela) já conta para ela. Parcela de compra antiga (n > 1) não soma de
  *  novo: já está na cauda do report. Retorna [{ mes, valor, parcelas, lancado, aberta, fechada }] para mês > edição. */
 export function compromissos(e) {
-  const base = new Map((e.parcelas_futuras || []).map((p) => [p.mes, p.valor || 0]));
-  const novas = new Map(), lanc = new Map();
+  // v0.9.7: as parcelas de cada mês vêm da agenda compra a compra (mesma regra), para o total do gráfico e a
+  // lista da fatura serem o mesmo número (a soma das compras do report difere de parcelas_futuras por arredondamento).
+  const base = new Map(agendaParcelas(e).meses.map((m) => [m.mes, m.total]));
+  const lanc = new Map();
   const h = estado.historicoCartao || {};
   const fontes = Object.keys(h).filter((m) => m > e.edicao && h[m]?.l?.length).sort()
     .map((m) => ({ mes: m, l: h[m].l.map((x) => [x[1], x[2]]), fechada: true }));
@@ -96,18 +99,69 @@ export function compromissos(e) {
       const m = tt.match(/parcela\s+(\d+)\s*\/\s*(\d+)/i);
       if (m && +m[1] > 1) continue;
       g += v;
-      if (m && +m[1] === 1) for (let k = 1; k < +m[2]; k++) { const mm = somaMeses(f.mes, k); novas.set(mm, (novas.get(mm) || 0) + v); }
     }
     lanc.set(f.mes, { g, fechada: f.fechada });
   }
-  const meses = [...new Set([...base.keys(), ...novas.keys(), ...lanc.keys()])].filter((m) => m > e.edicao).sort();
+  const meses = [...new Set([...base.keys(), ...lanc.keys()])].filter((m) => m > e.edicao).sort();
   return meses.map((mes) => {
-    const parcelas = (base.get(mes) || 0) + (novas.get(mes) || 0), l = lanc.get(mes);
+    const parcelas = base.get(mes) || 0, l = lanc.get(mes);
     return { mes, parcelas: Math.round(parcelas), lancado: l ? Math.round(l.g) : 0, valor: Math.round(parcelas + (l ? l.g : 0)), aberta: !!l && !l.fechada, fechada: !!l?.fechada };
   });
 }
 /** Comprometido de um mês (0 se nada). */
 export const comprometido = (e, ym) => compromissos(e).find((p) => p.mes === ym) || { mes: ym, parcelas: 0, lancado: 0, valor: 0, aberta: false, fechada: false };
+
+/** Agenda das parcelas (v0.9.7): cada parcela em cada fatura futura, compra por compra. Mesma regra do
+ *  compromissos(): as compras do report (`recorrentes`, ancoradas no mês da última parcela) e as parceladas
+ *  depois da edição ("Parcela 1/N" no histórico ou na fatura aberta). O que `parcelas_futuras` tiver a mais que
+ *  a soma das compras do report vira a linha "Outras parcelas do report", para o total de cada mês bater com
+ *  o comprometido. Retorna { meses: [{ mes, itens, total }], compras: [{ nome, cat, v, fim, N, origem, por }] }. */
+export function agendaParcelas(e) {
+  const porMes = new Map(), compras = [];
+  const add = (c, mes, n) => { if (mes <= e.edicao) return; (porMes.get(mes) || porMes.set(mes, []).get(mes)).push({ ...c, n }); c.por[mes] = (c.por[mes] || 0) + c.v; };
+  for (const r of e.recorrentes || []) {
+    const N = +r.total || 0, v = +r.valor || 0;
+    if (!r.fim || !v || r.fim <= e.edicao) continue;
+    const c = { nome: r.estabelecimento || "Compra parcelada", cat: r.categoria || "", v, fim: r.fim, N, origem: "report", por: {} };
+    for (let m = somaMeses(e.edicao, 1); m <= r.fim; m = somaMeses(m, 1)) add(c, m, N ? N - difMeses(m, r.fim) : null);
+    compras.push(c);
+  }
+  const h = estado.historicoCartao || {};
+  const fontes = Object.keys(h).filter((m) => m > e.edicao && h[m]?.l?.length).map((m) => ({ mes: m, l: h[m].l }));
+  for (const a of estado.pluggy?.aberta || []) {
+    if (a?.mes > e.edicao && Array.isArray(a.linhas) && !fontes.some((f) => f.mes === a.mes)) fontes.push({ mes: a.mes, l: a.linhas.map(([d, t, v]) => [d, t, v, categorizar(t)]) });
+  }
+  for (const f of fontes.sort((a, b) => a.mes.localeCompare(b.mes))) {
+    for (const [, t, v0, cat] of f.l) {
+      const m = String(t || "").match(/parcela\s+(\d+)\s*\/\s*(\d+)/i), v = +v0 || 0;
+      if (!m || +m[1] !== 1 || +m[2] < 2 || !v) continue;
+      const N = +m[2], fim = somaMeses(f.mes, N - 1);
+      const c = { nome: String(t).replace(/\s*-?\s*parcela\s+\d+\s*\/\s*\d+\s*$/i, "").trim(), cat: cat || "", v, fim, N, origem: "nova", desde: f.mes, por: {} };
+      for (let k = 1; k < N; k++) add(c, somaMeses(f.mes, k), k + 1);
+      compras.push(c);
+    }
+  }
+  for (const p of e.parcelas_futuras || []) {
+    if (p.mes <= e.edicao) continue;
+    const doReport = (porMes.get(p.mes) || []).filter((x) => x.origem === "report").reduce((s, x) => s + x.v, 0);
+    const resto = Math.round((+p.valor || 0) - doReport);
+    if (Math.abs(resto) >= 5) {
+      let c = compras.find((x) => x.origem === "outras");
+      if (!c) { c = { nome: "Outras parcelas do report", cat: "sem detalhe por compra", v: 0, fim: p.mes, N: null, origem: "outras", por: {} }; compras.push(c); }
+      c.fim = p.mes > c.fim ? p.mes : c.fim;
+      add({ ...c, v: resto, por: c.por }, p.mes, null);
+    }
+  }
+  const meses = [...porMes.keys()].sort().map((mes) => {
+    const itens = porMes.get(mes).sort((a, b) => (a.origem === "outras") - (b.origem === "outras") || b.v - a.v);
+    return { mes, itens, total: Math.round(itens.reduce((s, x) => s + x.v, 0)) };
+  });
+  compras.sort((a, b) => (a.origem === "outras") - (b.origem === "outras") || a.fim.localeCompare(b.fim) || b.v - a.v);
+  return { meses, compras };
+}
+/** Nome de loja da fatura quebra depois de "*" (Mercadolivre*Loja), não no meio da palavra. */
+const quebra = (t) => esc(t).replace(/\*/g, "*<wbr>");
+const nParc = (x) => (x.n && x.N ? `parcela ${x.n} de ${x.N}` : "");
 /** Barra empilhada parcelas + novo, com a parte acima da meta separada em vermelho. */
 export function partesMeta(parc, novo, meta) {
   const exc = meta != null ? Math.max(0, parc + novo - meta) : 0, excNovo = Math.min(exc, novo);
@@ -410,31 +464,39 @@ export function telaOrcamento(el, e) {
 // =====================================================================
 // Parcelas
 // =====================================================================
-const selParc = { filtro: "ate", todos: false };
+const selParc = { mes: null };
 
-export function telaParcelas(el, e) {
+/** Seção nativa acrescentada ao report do cartão (v0.9.7): as faturas futuras, mês a mês, compra a compra. */
+export const secaoFaturasFuturas = {
+  num: null, curto: "Faturas futuras", titulo: "Faturas futuras, mês a mês",
+  render(el) {
+    const e = estado.faces.cartao.edicao;
+    if (!e) { el.innerHTML = `<div class="estado-face"><b>Sem edição do cartão</b>Toque em atualizar para buscar no Drive.</div>`; return; }
+    telaParcelas(el, e, { noReport: true });
+  },
+};
+
+/** Parcelas (v0.9.7): o total por fatura no gráfico; tocar num mês (ou nas setas) abre, logo abaixo, cada parcela
+ *  que cai naquela fatura; o calendário cruza compra × mês. opts.noReport: seção nativa do report (sem "Sem categoria"). */
+export function telaParcelas(el, e, opts = {}) {
   const hz = horizonte(e);
-  const fut = compromissos(e);
+  const fut = compromissos(e), ag = agendaParcelas(e);
   const janelaMeta = fut.filter((p) => p.mes > e.edicao && p.mes <= hz);
   const ini = janelaMeta.reduce((a, p) => (!a || p.parcelas > a.parcelas ? p : a), null) || fut[0];
   const fimAno = fut.find((p) => p.mes === hz);
   const libera = ini && fimAno ? ini.parcelas - fimAno.parcelas : null;
   const alvo = mesAlvo(e), prox = fut.find((p) => p.mes >= alvo) || null;
   const metaProx = metaDe(e, prox?.mes || alvo);
-  const grupos = {};
-  for (const r of e.recorrentes || []) {
-    const faltam = Math.max(0, difMeses(e.edicao, r.fim)); if (!faltam) continue;
-    const k = `${r.estabelecimento}|${r.fim}`;
-    (grupos[k] ||= { ...r, valor: 0, n: 0, faltam }).valor += r.valor; grupos[k].n += 1;
-  }
-  const rec = Object.values(grupos).sort((a, b) => a.fim.localeCompare(b.fim) || b.valor - a.valor);
-  const ate = rec.filter((r) => r.fim <= hz), depois = rec.filter((r) => r.fim > hz);
-  if (!depois.length && selParc.filtro === "depois") selParc.filtro = "ate";
-  if (!ate.length && selParc.filtro === "ate") selParc.filtro = "todas";   // nada termina no horizonte: não abrir numa lista vazia
-  const lista = depois.length ? (selParc.filtro === "ate" ? ate : selParc.filtro === "depois" ? depois : rec) : rec;
-  const visiveis = selParc.todos ? lista : lista.slice(0, 6);
   const soma = (xs) => xs.reduce((s, r) => s + r.valor, 0);
-  const nCompras = rec.reduce((s, r) => s + r.n, 0);
+  const futuras = fut.filter((p) => p.mes >= alvo);
+  const pico = futuras.reduce((a, p) => (!a || p.parcelas > a.parcelas ? p : a), null);
+  const ultimo = ag.meses.length ? ag.meses[ag.meses.length - 1].mes : null;
+  const totalFuturo = ag.meses.filter((m) => m.mes >= alvo).reduce((s, m) => s + m.total, 0);
+  // Calendário: até 12 faturas a partir da próxima; o resto numa coluna "depois".
+  const colsTodas = ag.meses.filter((m) => m.mes >= alvo).map((m) => m.mes);
+  const cols = colsTodas.slice(0, 12), depois = colsTodas.slice(12);
+  const linhasCal = ag.compras.filter((c) => colsTodas.some((m) => c.por[m]));
+  const cel = (v) => (v ? Math.round(v).toLocaleString("pt-BR") : "");
 
   el.innerHTML = `
     <div class="card heroi">
@@ -443,43 +505,70 @@ export function telaParcelas(el, e) {
       <div class="delta num"><span class="pos">${brl(Math.max(0, metaProx - (prox?.valor || 0)))}</span> <span style="color:var(--label-2)">livres para gasto novo dentro da meta de ${brl(metaProx)}</span></div>
       ${libera > 0 ? `<div class="delta num" style="color:var(--label-2);margin-top:4px">Parcelas caem do pico de ${brl(ini.parcelas)} em ${mesNome(ini.mes)} para ${brl(fimAno.parcelas)} em ${mesNome(fimAno.mes)}: libera ${brl(libera)}/mês.</div>` : ""}
       <div class="grafico" id="g-cauda"></div>
-      <div class="leitura" id="l-cauda"></div>
-      <div class="legenda"><span><i class="hachura" style="--c:var(--serie-neutra)"></i>Já contratado</span>${fut.some((p) => p.lancado) ? `<span><i style="background:var(--serie-1)"></i>Já lançado</span>` : ""}<span><i style="background:var(--bom-soft);box-shadow:inset 0 0 0 1px var(--bom)"></i>Livre até a meta</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div>
+      <div class="legenda"><span><i class="hachura" style="--c:var(--serie-neutra)"></i>Parcelas</span>${fut.some((p) => p.lancado) ? `<span><i style="background:var(--serie-1)"></i>Já lançado</span>` : ""}<span><i style="background:var(--bom-soft);box-shadow:inset 0 0 0 1px var(--bom)"></i>Livre até a meta</span><span><i class="tracejado" style="border-color:var(--label)"></i>Meta do mês</span></div>
     </div>
-    ${callout("A folga só vira redução", "se não virar consumo novo. Faturas futuras trazem só o que já foi parcelado: não são projeção de gasto. Aqui entra toda parcela que vai cair na fatura, inclusive as de compras pontuais; a cauda do report do Cowork é a recorrente, sem elas, por isso fica menor.", "tint")}
 
     <section class="secao">
-      <div class="secao-cab"><h2>Parcelamentos</h2><span class="acessorio">${nCompras} compras · ${rec.length} lojas</span></div>
-      ${depois.length ? chips("sel-parc", [{ k: "ate", rot: `Até ${mesCurto(hz)}`, n: ate.length }, { k: "depois", rot: "Depois", n: depois.length }, { k: "todas", rot: "Todas", n: rec.length }], selParc.filtro) : ""}
-      <div class="lista">
-        ${visiveis.map((r) => `<div class="cel"><div class="principal"><div class="t">${esc(r.estabelecimento)}${r.n > 1 ? ` <span class="chip">${r.n} compras</span>` : ""}</div>
-          <div class="d">${esc(r.categoria)} · faltam ${r.faltam} de ${r.total} · até ${mesCurto(r.fim)}</div></div>
-          <div class="direita num">${brl(r.valor)}<div class="d">por mês</div></div></div>`).join("") || `<div class="cel"><div class="principal"><div class="t">Nada neste filtro</div></div></div>`}
-        ${lista.length > 6 ? `<button class="mais-btn" id="parc-mais">${selParc.todos ? "Mostrar menos" : `Mostrar todos (${lista.length})`}</button>` : ""}
-      </div>
-      <p class="rodape-secao num">${!depois.length ? `Todas terminam até ${mesCurto(hz)}: é daqui que vem a folga.` : selParc.filtro === "ate" ? `Terminam até ${mesCurto(hz)}: é daqui que vem a folga.` : selParc.filtro === "depois" ? `Seguem depois de ${mesCurto(hz)}: continuam pesando em ${+hz.slice(0, 4) + 1}.` : "Ordenado pela data de término."} Valores por mês de cada compra; a soma no tempo está no gráfico acima.</p>
+      <div class="secao-cab"><h2>Fatura a fatura</h2><span class="acessorio">toque no gráfico ou nas setas</span></div>
+      <div class="card fatura-fut" id="fut-mes"></div>
     </section>
 
-    ${(e.diversos_top || []).length ? `<section class="secao">
+    ${linhasCal.length ? `<section class="secao">
+      <div class="secao-cab"><h2>Calendário de parcelas</h2><span class="acessorio">R$ por fatura</span></div>
+      <div class="tabela cal-parc"><table>
+        <thead><tr><th>Compra</th>${cols.map((m) => `<th>${mesCurto(m)}</th>`).join("")}${depois.length ? `<th>depois</th>` : ""}<th>Falta</th></tr></thead>
+        <tbody>${linhasCal.map((c) => { const falta = colsTodas.reduce((s, m) => s + (c.por[m] || 0), 0); return `<tr class="${c.origem === "outras" ? "outras" : ""}">
+          <td><div class="t">${quebra(c.nome)}</div><div class="d">${c.origem === "outras" ? esc(c.cat) : `${c.N ? `${c.N}× · ` : ""}até ${mesCurto(c.fim)}${c.origem === "nova" ? ` · nova, ${mesCurto(c.desde)}` : ""}`}</div></td>
+          ${cols.map((m) => `<td class="${m === c.fim && c.origem !== "outras" ? "ult" : ""}">${cel(c.por[m])}</td>`).join("")}
+          ${depois.length ? `<td>${cel(depois.reduce((s, m) => s + (c.por[m] || 0), 0))}</td>` : ""}<td class="falta">${cel(falta)}</td></tr>`; }).join("")}</tbody>
+        <tfoot><tr><td><div class="t">Total</div><div class="d">${linhasCal.filter((c) => c.origem !== "outras").length} compras</div></td>${cols.map((m) => `<td>${cel(ag.meses.find((x) => x.mes === m)?.total)}</td>`).join("")}${depois.length ? `<td>${cel(depois.reduce((s, m) => s + (ag.meses.find((x) => x.mes === m)?.total || 0), 0))}</td>` : ""}<td class="falta">${cel(totalFuturo)}</td></tr></tfoot>
+      </table></div>
+      <p class="rodape-secao num">Em negrito, a última parcela de cada compra: a partir do mês seguinte, aquele valor sai da fatura. ${pico ? `A fatura mais carregada de parcelas é ${mesLongo(pico.mes)} (${brl(pico.parcelas)}); ` : ""}${ultimo ? `a última parcela contratada cai em ${mesLongo(ultimo)}.` : ""} Faltam ${brl(totalFuturo)} no total. Só o que já foi parcelado: não é previsão de gasto.</p>
+    </section>` : ""}
+
+    ${!opts.noReport && (e.diversos_top || []).length ? `<section class="secao">
       <div class="secao-cab"><h2>Sem categoria</h2><span class="acessorio">acumulado</span></div>
       <div class="card">
         ${acaoLinha({ titulo: `${e.diversos_top.length} estabelecimentos em Diversos`, texto: e.diversos_top.slice(0, 3).map((d) => `${d.estabelecimento} ${brl(d.valor)}`).join(" · "), impacto: brl(soma(e.diversos_top.map((d) => ({ valor: d.valor })))), impactoRot: "acumulado sem categoria", botao: "Ver gastos", ir: "explorar", sub: "c-gastos" })}
       </div>
       <p class="rodape-secao">O Cowork classifica no report com as regras que você já deu; no Explorar dá para ver cada lançamento.</p>
-    </section>` : ""}`;
+    </section>` : ""}
+    ${opts.noReport ? `<p class="rodape-secao">Montado pelo app com as compras parceladas do report (${mesCurto(e.edicao)}) e as parceladas depois dele, nas faturas seguintes e na aberta. A mesma visão, com filtros por categoria e loja, está no Explorar, período "Futuras".</p>` : ""}`;
 
-  ligar(el, "sel-parc", (k) => { selParc.filtro = k; selParc.todos = false; telaParcelas(el, e); });
-  $("#parc-mais", el)?.addEventListener("click", () => { selParc.todos = !selParc.todos; telaParcelas(el, e); });
   ligarIr(el);
-  if (!fut.length) { $("#g-cauda", el).innerHTML = `<p class="rodape-secao" style="margin:8px 0 0">Nenhuma parcela futura contratada.</p>`; return; }
-  barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.parcelas, cor: p.mes <= hz ? CORES.rigida : "var(--label-3)", padrao: "hachura" }, ...(p.lancado ? [{ v: p.lancado, cor: CORES.novo }] : []), { v: Math.max(0, metaDe(e, p.mes) - p.valor), cor: "var(--bom-soft)" }] })), {
+  const box = $("#fut-mes", el);
+  if (!fut.length) { $("#g-cauda", el).innerHTML = `<p class="rodape-secao" style="margin:8px 0 0">Nenhuma parcela futura contratada.</p>`; box.innerHTML = `<p class="rodape-secao" style="margin:0">Nenhuma parcela a cair nas próximas faturas.</p>`; return; }
+
+  const mostrar = (i) => {
+    const p = fut[i], mt = metaDe(e, p.mes), itens = ag.meses.find((m) => m.mes === p.mes)?.itens || [];
+    selParc.mes = p.mes;
+    const terminam = itens.filter((x) => x.n && x.N && x.n === x.N);
+    const novas = itens.filter((x) => x.origem === "nova").length;
+    box.innerHTML = `
+      <div class="fut-cab">
+        <button class="fut-seta" data-d="-1" aria-label="Fatura anterior" ${i === 0 ? "disabled" : ""}>${ICONE.chev}</button>
+        <div class="fut-tit"><b>Fatura de ${esc(mesCurto(p.mes))}</b><span class="num">${p.fechada ? "fechada" : p.aberta ? "aberta" : p.mes < alvo ? "" : `meta ${brl(mt)}`}</span></div>
+        <button class="fut-seta prox" data-d="1" aria-label="Próxima fatura" ${i === fut.length - 1 ? "disabled" : ""}>${ICONE.chev}</button>
+      </div>
+      <div class="linhas num fut-resumo"><span><b>${brl(p.parcelas)}</b> em ${itens.filter((x) => x.origem !== "outras").length} parcelas${novas ? ` (${novas} de compras novas)` : ""}</span>
+        ${p.lancado ? `<span>+ ${brl(p.lancado)} já lançados = ${brl(p.valor)}</span>` : ""}
+        ${p.fechada ? `<span class="${clsGasto(p.valor - mt)}">${p.valor > mt ? `passou ${brl(p.valor - mt)}` : `folga ${brl(mt - p.valor)}`} na meta</span>` : `<span class="pos">${brl(Math.max(0, mt - p.valor))} livres</span>`}
+        ${terminam.length ? `<span>${terminam.length === 1 ? "1 termina" : `${terminam.length} terminam`} aqui: −${brl(terminam.reduce((s, x) => s + x.v, 0))} na seguinte</span>` : ""}</div>
+      <div class="lista fut-lista">${itens.map((x) => `<div class="cel"><div class="principal"><div class="t">${quebra(x.nome)}${x.n && x.N && x.n === x.N ? ` <span class="chip pos">última</span>` : ""}${x.origem === "nova" ? ` <span class="chip">nova</span>` : ""}</div>
+          <div class="d">${[x.origem === "outras" ? x.cat : esc(x.cat), nParc(x), x.origem !== "outras" && x.fim !== p.mes ? `até ${mesCurto(x.fim)}` : ""].filter(Boolean).join(" · ")}</div></div>
+          <div class="direita num">${brl(x.v)}</div></div>`).join("") || `<div class="cel"><div class="principal"><div class="d">Nenhuma parcela nesta fatura.</div></div></div>`}
+        ${p.lancado ? `<div class="cel"><div class="principal"><div class="t">Gasto já lançado</div><div class="d">à vista e 1ª parcela das compras do mês, na fatura ${p.fechada ? "fechada" : "aberta"}</div></div><div class="direita num">${brl(p.lancado)}</div></div>` : ""}</div>`;
+    $$(".fut-seta", box).forEach((b) => b.addEventListener("click", () => irPara(i + +b.dataset.d)));
+  };
+  const selIdx = Math.max(0, fut.findIndex((p) => p.mes === selParc.mes) >= 0 ? fut.findIndex((p) => p.mes === selParc.mes) : fut.indexOf(prox ?? fimAno ?? fut[0]));
+  const irPara = barras($("#g-cauda", el), fut.map((p) => ({ rotulo: mesCurto(p.mes), estilo: "cheia", partes: [{ v: p.parcelas, cor: p.mes <= hz ? CORES.rigida : "var(--label-3)", padrao: "hachura" }, ...(p.lancado ? [{ v: p.lancado, cor: CORES.novo }] : []), { v: Math.max(0, metaDe(e, p.mes) - p.valor), cor: "var(--bom-soft)" }] })), {
     fmtEixo: kEixo, altura: 170, aria: "Parcelas já contratadas por fatura futura, contra a meta de cada mês",
     metasItens: fut.map((p) => metaDe(e, p.mes)), metaRotulo: "meta",
-    rotuloSel: (i) => (fut[i].fechada ? rotGap(fut[i].valor, metaDe(e, fut[i].mes)) : `${brlK(Math.max(0, metaDe(e, fut[i].mes) - fut[i].valor))} livres`),
-    classeRotulo: (i) => (fut[i].fechada && fut[i].valor > metaDe(e, fut[i].mes) ? "neg" : "pos"),
+    rotuloSel: (i) => (fut[i].fechada ? rotGap(fut[i].valor, metaDe(e, fut[i].mes)) : brlK(fut[i].valor)),
+    classeRotulo: (i) => (fut[i].fechada && fut[i].valor > metaDe(e, fut[i].mes) ? "neg" : ""),
     marcarRotulos: fut.map((_, i) => i).filter((i) => i % 2 === 0),
-    selecionado: Math.max(0, fut.indexOf(prox ?? fimAno ?? fut[0])),
-    aoSelecionar: (i) => { const mt = metaDe(e, fut[i].mes); if (fut[i].fechada) { $("#l-cauda", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(fut[i].mes)} · fechada</div><div class="linhas num"><span><b>${brl(fut[i].valor)}</b> (${brl(fut[i].lancado)} de gasto + ${brl(fut[i].parcelas)} em parcelas)</span><span class="${clsGasto(fut[i].valor - mt)}">${fut[i].valor > mt ? `passou ${brl(fut[i].valor - mt)}` : `folga ${brl(mt - fut[i].valor)}`} na meta de ${brl(mt)}</span></div>`; return; } $("#l-cauda", el).innerHTML = `<div class="quando">Fatura de ${mesLongo(fut[i].mes)}</div><div class="linhas num"><span><b>${brl(fut[i].valor)}</b> ${fut[i].lancado ? `já comprometidos (${brl(fut[i].lancado)} lançados na fatura${fut[i].aberta ? " aberta" : ""} + ${brl(fut[i].parcelas)} em parcelas)` : "já contratados"}</span><span style="color:var(--label-2)">${brl(Math.max(0, mt - fut[i].valor))} livres na meta de ${brl(mt)}</span></div>`; },
+    selecionado: selIdx,
+    aoSelecionar: mostrar,
   });
 }
 

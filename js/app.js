@@ -3,7 +3,8 @@
 import { $, $$, esc, ICONE, DEMO, FACES, estado, temDados, atualizarTudo, on, sair, abrirSheet, dataCurta, mesCurto, CFG, temToken } from "./core.js";
 import { ultimoReport, carregarListaDemo } from "./report.js";
 import { renderResumo } from "./resumo.js";
-import { renderCartao } from "./cartao.js";
+import { renderCartao, secaoFaturasFuturas } from "./cartao.js";
+import { secaoCripto } from "./cripto.js";
 import { renderInvest } from "./investimentos.js";
 import { renderDados, confirmarEnvio, situacao } from "./dados.js";
 import { renderReport } from "./report.js";
@@ -17,9 +18,9 @@ import { renderTarefas, pendentesAgora } from "./tarefas.js";
 // duas visões livres com filtros; Estratégia é o único lugar onde se decide algo. Execução vem da B3, sem confirmação.
 const ABAS = {
   resumo: { titulo: "Agora", icone: ICONE.resumo, render: (el) => renderResumo(el, (a, s) => ir(a, { sub: s })) },
-  cartao: { titulo: "Cartão", icone: ICONE.cartao, render: (el, sub, irSub) => renderReport(el, "cartao", { titulo: "Cartão", sub, irSub, extra: [secaoAssinaturas],
+  cartao: { titulo: "Cartão", icone: ICONE.cartao, render: (el, sub, irSub) => renderReport(el, "cartao", { titulo: "Cartão", sub, irSub, extra: [secaoFaturasFuturas, secaoAssinaturas],
     semReport: (x) => (estado.faces.cartao.edicao ? renderCartao(x, sub, irSub) : semFace(x, "cartao", "Cartão")) }) },
-  investimentos: { titulo: "Investimentos", icone: ICONE.invest, render: (el, sub, irSub) => renderReport(el, "investimentos", { titulo: "Investimentos", sub, irSub, extra: [secaoExecucao],
+  investimentos: { titulo: "Investimentos", icone: ICONE.invest, render: (el, sub, irSub) => renderReport(el, "investimentos", { titulo: "Investimentos", sub, irSub, extra: [secaoExecucao, secaoCripto],
     semReport: (x) => (estado.faces.investimentos.edicao ? renderInvest(x, sub, irSub) : semFace(x, "investimentos", "Investimentos")) }) },
   explorar: { titulo: "Explorar", icone: ICONE.explorar, render: renderExplorar },
   estrategia: { titulo: "Estratégia", icone: ICONE.estrategia, render: renderEstrategia },
