@@ -372,7 +372,7 @@ export function telaOrcamento(el, e) {
   // v0.9.4: o plano é a meta em vigor (a que você definiu por último, ou a do report antes disso) e vale para
   // todos os meses à frente; o piso acompanha o plano na mesma proporção do plano original (R$ 8 mil / R$ 10 mil).
   const piso = pisoDe(e, meta);
-  // Rótulo exato: R$ 9.750 vira "R$ 9,75 mil", não "R$ 9,8 mil" (o chip tem de dizer o valor que aplica).
+  // Rótulo exato: R$ 1.250 vira "R$ 1,25 mil", não "R$ 1,3 mil" (o chip tem de dizer o valor que aplica).
   const mil = brlMil;
   const presets = [
     { k: "plano", rot: `Plano ${mil(meta)}`, v: meta, ativo: true },
