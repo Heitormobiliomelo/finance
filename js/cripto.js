@@ -3,10 +3,10 @@
 // pede o preço, nada do usuário vai junto. Guardadas no aparelho por 6 horas.
 // A conta de risco é a da BlackRock ("Sizing bitcoin in portfolios", dez/24): o peso se escolhe pela fatia do
 // risco total que o ativo passa a responder, não pelo retorno esperado.
-import { $, esc, brl, brlK, pct, pctAbs, cls, mesCurto, mesLongo, estado, ler, gravar, dataCurta } from "./core.js";
+import { $, $$, esc, brl, brlC, brlK, pct, pctAbs, cls, mesCurto, mesLongo, estado, ler, gravar, dataCurta, salvarConfig, abrirSheet } from "./core.js";
 import { linhas } from "./charts.js";
 import { callout } from "./ui.js";
-import { premissas } from "./investimentos.js";
+import { premissas, exposicao } from "./investimentos.js";
 
 const ATIVOS = [
   { k: "btc", nome: "Bitcoin", sigla: "BTC", par: "BTCBRL", cg: "bitcoin", cor: "var(--serie-1)" },
@@ -55,6 +55,87 @@ export async function dadosCripto(forcar = false) {
   try { return await emCurso; } catch (e) { if (c) return { ...c, velho: true }; throw e; }
 }
 
+// ---------- Posição fora da B3 (v0.9.8) ----------
+// Cripto comprada direto (Nubank Cripto) não aparece no relatório da B3 nem no Open Finance: você registra cada
+// compra e venda aqui e o app grava cripto_carteira.json no Drive, que o Cowork lê. Custo médio: a venda tira
+// do custo a fração vendida. A isenção de IR vale enquanto as vendas do mês, somadas, ficam em até R$ 35 mil.
+export const ISENCAO_MES = 35000;
+const SIGLA = { btc: "BTC", eth: "ETH" };
+export function posicaoCripto() {
+  const movs = (estado.config.cripto?.movimentos || []).slice().sort((a, b) => a.data.localeCompare(b.data) || String(a.id).localeCompare(String(b.id)));
+  const pos = { BTC: { qtd: 0, custo: 0, realizado: 0 }, ETH: { qtd: 0, custo: 0, realizado: 0 } }, vendasMes = {};
+  for (const m of movs) {
+    const p = pos[m.ativo]; if (!p) continue;
+    if (m.tipo === "compra") { p.qtd += m.qtd; p.custo += m.valor_brl; continue; }
+    const frac = p.qtd > 0 ? Math.min(1, m.qtd / p.qtd) : 0, sai = p.custo * frac;
+    p.realizado += m.valor_brl - sai; p.custo -= sai; p.qtd = Math.max(0, p.qtd - m.qtd);
+    vendasMes[m.data.slice(0, 7)] = (vendasMes[m.data.slice(0, 7)] || 0) + m.valor_brl;
+  }
+  for (const k of Object.keys(pos)) if (pos[k].qtd < 1e-9) { pos[k].qtd = 0; pos[k].custo = 0; }
+  return { movs, pos, vendasMes };
+}
+const num = (t) => { const v = parseFloat(String(t || "").trim().replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(v) ? v : NaN; };
+const qtdFmt = (q) => q.toLocaleString("pt-BR", { maximumFractionDigits: 8 });
+const hojeIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+
+function registrar(agora, aoSalvar) {
+  const st = { tipo: "compra", ativo: "BTC" };
+  const fechar = abrirSheet("Registrar cripto", `<div class="form-cripto">
+      <span class="campo">Operação</span><div class="opcoes" data-g="tipo"><button data-v="compra" class="sel">Compra</button><button data-v="venda">Venda</button></div>
+      <span class="campo">Ativo</span><div class="opcoes" data-g="ativo"><button data-v="BTC" class="sel">Bitcoin</button><button data-v="ETH">Ethereum</button></div>
+      <label class="campo" for="cr-data">Data</label><input id="cr-data" type="date" value="${hojeIso()}" max="${hojeIso()}">
+      <label class="campo" for="cr-qtd">Quantidade (como no extrato, ex.: 0,00412)</label><input id="cr-qtd" inputmode="decimal" autocomplete="off" placeholder="0,00000000">
+      <label class="campo" for="cr-val">Valor total em R$, com a taxa</label><input id="cr-val" inputmode="decimal" autocomplete="off" placeholder="0,00">
+      <label class="campo" for="cr-onde">Onde</label><input id="cr-onde" value="Nubank" autocomplete="off">
+      <p class="cr-aviso" id="cr-aviso" aria-live="polite"></p>
+      <button class="btn-primario" id="cr-salvar">Salvar</button>
+      <p class="rodape-secao">Fica no seu Drive (cripto_carteira.json), junto das premissas. Troca entre criptos: registre uma venda e uma compra (conta no limite de R$ 35 mil).</p>
+    </div>`, (sh) => {
+    $$(".opcoes", sh).forEach((g) => g.addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (!b) return; st[g.dataset.g] = b.dataset.v; $$("button", g).forEach((x) => x.classList.toggle("sel", x === b)); conferir(); }));
+    const aviso = $("#cr-aviso", sh);
+    const ler_ = () => ({ data: $("#cr-data", sh).value, qtd: num($("#cr-qtd", sh).value), valor: num($("#cr-val", sh).value), onde: $("#cr-onde", sh).value.trim() || "Nubank" });
+    // Preço implícito contra a cotação de agora: pega quantidade digitada na unidade errada antes de gravar.
+    const conferir = () => {
+      const f = ler_(), cot = agora[st.ativo.toLowerCase()]?.preco;
+      if (!(f.qtd > 0) || !(f.valor > 0)) { aviso.textContent = ""; return; }
+      const imp = f.valor / f.qtd, dif = cot ? imp / cot - 1 : 0;
+      aviso.className = "cr-aviso" + (Math.abs(dif) > 0.25 ? " warn" : "");
+      aviso.textContent = `Preço implícito ${brl(imp)} por ${st.ativo}` + (cot ? `; cotação de hoje ${brl(cot)}${Math.abs(dif) > 0.25 ? ". Diferença grande: confira a quantidade." : "."}` : ".");
+    };
+    ["cr-qtd", "cr-val"].forEach((id) => $("#" + id, sh).addEventListener("input", conferir));
+    $("#cr-salvar", sh).addEventListener("click", () => {
+      const f = ler_();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.data) || f.data > hojeIso()) { aviso.className = "cr-aviso warn"; aviso.textContent = "Data inválida."; return; }
+      if (!(f.qtd > 0) || !(f.valor > 0)) { aviso.className = "cr-aviso warn"; aviso.textContent = "Preencha quantidade e valor."; return; }
+      if (st.tipo === "venda") { const p = posicaoCripto().pos[st.ativo]; if (f.qtd > p.qtd + 1e-9) { aviso.className = "cr-aviso warn"; aviso.textContent = `Venda maior que a posição registrada (${qtdFmt(p.qtd)} ${st.ativo}).`; return; } }
+      const movimentos = [...(estado.config.cripto?.movimentos || []), { id: Date.now().toString(36), data: f.data, tipo: st.tipo, ativo: st.ativo, qtd: +f.qtd.toFixed(8), valor_brl: +f.valor.toFixed(2), local: f.onde }];
+      salvarConfig("cripto", { movimentos }, "Registro salvo");
+      fechar(); aoSalvar();
+    });
+  });
+}
+
+function blocoPosicao(agora, base, teto) {
+  const { movs, pos, vendasMes } = posicaoCripto();
+  const mes = hojeIso().slice(0, 7), vendido = vendasMes[mes] || 0;
+  const linhas_ = Object.entries(pos).filter(([, p]) => p.qtd > 0).map(([k, p]) => ({ k, ...p, valor: p.qtd * (agora[k.toLowerCase()]?.preco || 0) }));
+  const valor = linhas_.reduce((s, x) => s + x.valor, 0), custo = linhas_.reduce((s, x) => s + x.custo, 0);
+  const peso = base > 0 ? (valor / (base + valor)) * 100 : null;
+  const alvo = teto > 0 && base > 0 ? (teto / 100) * (base + valor) : null;
+  return { valor, peso, html: `
+    <section class="secao">
+      <div class="secao-cab"><h2>Sua posição fora da B3</h2><span class="acessorio">${movs.length ? `${movs.length} ${movs.length === 1 ? "registro" : "registros"}` : "registrada por você"}</span></div>
+      ${linhas_.length ? `<div class="lista">${linhas_.map((x) => `<div class="cel"><div class="principal"><div class="t">${x.k === "BTC" ? "Bitcoin" : "Ethereum"}</div>
+          <div class="d num">${qtdFmt(x.qtd)} ${x.k} · custo ${brl(x.custo)}${x.realizado ? ` · ganho realizado ${brl(x.realizado)}` : ""}</div></div>
+          <div class="direita num">${brl(x.valor)}<div class="d ${cls(x.valor - x.custo)}">${pct(((x.valor / x.custo) - 1) * 100, 1)}</div></div></div>`).join("")}
+        <div class="cel"><div class="principal"><div class="t">Total</div><div class="d num">${peso == null ? "" : `${pctAbs(peso, 1)} do patrimônio`}${alvo != null ? `<br>teto ${pctAbs(teto, 1)} = <span class="nw">${brl(alvo)}</span>, ${alvo > valor ? `faltam <span class="nw">${brl(alvo - valor)}</span>` : `acima <span class="nw">${brl(valor - alvo)}</span>`}` : ""}</div></div><div class="direita num"><b>${brl(valor)}</b><div class="d ${cls(valor - custo)}">${brlC(valor - custo)}</div></div></div>
+      </div>` : `<div class="callout tint"><b>Nenhuma compra registrada.</b> Cripto comprada direto (Nubank Cripto) não aparece na B3 nem no Open Finance. Registre cada compra e venda: o app mede o peso contra o teto${teto > 0 ? ` de ${pctAbs(teto, 1)}${alvo ? ` (${brl(alvo)})` : ""}` : ""}, o custo para o IR e o limite de isenção, e o Cowork confere a execução.</div>`}
+      <button class="btn-secundario" id="cr-novo" style="margin-top:12px;width:100%">Registrar compra ou venda</button>
+      ${movs.length ? `<details class="recolhe"><summary><span>Registros</span><svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg></summary><div class="lista" style="margin-top:8px">${movs.slice().reverse().map((m) => `<div class="cel"><div class="principal"><div class="t">${m.tipo === "compra" ? "Compra" : "Venda"} de ${qtdFmt(m.qtd)} ${esc(m.ativo)}</div><div class="d num">${m.data.slice(8, 10)}/${m.data.slice(5, 7)}/${m.data.slice(2, 4)} · ${esc(m.local || "")} · ${brl(m.valor_brl / m.qtd)} por ${esc(m.ativo)}</div></div><div class="direita num">${brlC(m.valor_brl)}<div><button class="link-btn" data-apagar="${esc(m.id)}">Apagar</button></div></div></div>`).join("")}</div></details>` : ""}
+      <p class="rodape-secao num">Vendas de cripto em ${mesCurto(mes)}: ${brl(vendido)} de ${brl(ISENCAO_MES)} isentos${vendido > ISENCAO_MES ? ". Passou do limite: o ganho do mês inteiro paga 15% (DARF até o último dia útil do mês seguinte)." : vendido > ISENCAO_MES * 0.8 ? ". Perto do limite: a próxima venda pode tirar a isenção do mês todo." : "."}${linhas_.length ? ` No IR, Bens e Direitos, grupo 08 (01 bitcoin, 02 ethereum), pelo custo: ${linhas_.map((x) => `${x.k} ${brl(x.custo)}`).join(", ")}; obrigatório a partir de R$ 5 mil de custo por ativo.` : ""}</p>
+    </section>` };
+}
+
 // ---------- Estatística ----------
 const media = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
 const dp = (xs) => { const m = media(xs); return Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (xs.length - 1)); };
@@ -99,8 +180,11 @@ function medir(d) {
   }
   // Contrafactual: w no ativo, rebalanceado todo mês, tirado proporcionalmente do resto da carteira.
   const contra = (k, w) => { if (!j[k] || !j.cart) return null; const rs = j.cart.xs.map((rc, i) => (1 - w) * rc + w * j[k].xs[i]); return { anual: anual(rs), queda: piorQueda(rs), vol: dp(rs) * Math.sqrt(12) }; };
-  const pesos = [["btc", 0.01], ["btc", 0.02], ["btc", 0.04], ["eth", 0.02]].filter(([k]) => j[k] && j.cart)
-    .map(([k, w]) => ({ k, w, ...orcamento(w, j[k].vol, j.cart.vol, j[k].cCart), hist: contra(k, w) }));
+  const ed = estado.faces.investimentos.edicao, teto = ed ? (premissas(ed).limites.cripto_max ?? 0) / 100 : 0;
+  const lista = [["btc", 0.01], ["btc", 0.02], ["btc", 0.04], ["eth", 0.02]];
+  if (teto > 0 && !lista.some(([k, w]) => k === "btc" && Math.abs(w - teto) < 1e-6)) lista.push(["btc", teto]);
+  const pesos = lista.sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] === "btc" ? -1 : 1)).filter(([k]) => j[k] && j.cart)
+    .map(([k, w]) => ({ k, w, teto: k === "btc" && Math.abs(w - teto) < 1e-6, ...orcamento(w, j[k].vol, j.cart.vol, j[k].cCart), hist: contra(k, w) }));
   const pos = (estado.faces.investimentos.edicao?.acoes || []).filter((x) => TICKERS_CRIPTO.test(String(x.papel || "").toUpperCase()));
   return { j, n, meses: comuns.map((s) => s.mes), de: comuns[0]?.mes, ate: comuns[n - 1]?.mes, agora, pesos, pos };
 }
@@ -131,8 +215,11 @@ export async function telaCripto(el, opts = {}) {
   const m = medir(d), { j, agora } = m;
   const b = agora.btc, e = agora.eth;
   const p2 = m.pesos.find((p) => p.k === "btc" && p.w === 0.02);
-  const pesoAtual = m.pos.reduce((s, x) => s + (+x.pct_patr || 0), 0);
   const ed = estado.faces.investimentos.edicao, teto = ed ? premissas(ed).limites.cripto_max ?? 0 : null;
+  // Base sem cripto: o patrimônio do report, menos a cripto que o Cowork já tenha somado nele.
+  const patrBase = ed ? exposicao(ed).tot - (+ed.cripto?.valor_brl || 0) : null;
+  const pf = blocoPosicao(agora, patrBase, teto || 0);
+  const pesoAtual = m.pos.reduce((s, x) => s + (+x.pct_patr || 0), 0) + (pf.peso || 0);
   const cw = ed?.cripto || null;   // leitura do Cowork, quando vier no JSON
   const titulo = b ? `Bitcoin ${b.doTopo < -0.2 ? `a ${fAbs(-b.doTopo)} abaixo do topo` : "perto do topo"}, ${b.acimaMM == null ? "" : b.acimaMM < 0 ? "abaixo da média de 200 dias" : "acima da média de 200 dias"}` : "Bitcoin e Ethereum";
   const sinal = (x) => (x == null ? "" : x >= 0 ? "pos" : "neg");
@@ -144,8 +231,10 @@ export async function telaCripto(el, opts = {}) {
         <b class="num">${brlK(x.preco)}</b>${x.usd ? `<span class="d num">US$ ${Math.round(x.usd).toLocaleString("pt-BR")}</span>` : ""}
         <span class="d num"><span class="${sinal(x.noMes)}">${x.noMes == null ? "" : f1(x.noMes) + " no mês"}</span>${j[a.k] ? ` · <span class="${sinal(j[a.k].r12)}">${f1(j[a.k].r12)} em 12m</span>` : ""}</span>
         <span class="d num">${fAbs(-x.doTopo)} abaixo do topo (${mesCurto(x.mTopo)})</span></div>` : ""; }).join("")}</div>
-      <div class="delta" style="color:var(--label-2);margin-top:8px">${pesoAtual ? `Você tem ${pctAbs(pesoAtual, 1)} do patrimônio em cripto (${esc(m.pos.map((x) => x.papel).join(", "))}).` : "Hoje a carteira não tem cripto."} ${teto == null ? "" : teto > 0 ? `Seu teto em Estratégia: ${pctAbs(teto, 1)} do patrimônio.` : "Teto em Estratégia: 0%, só acompanhar."} Fonte: ${esc(d.fonte)}${d.velho ? " (última cotação guardada)" : ""}, ${esc(dataCurta(d.em))}.</div>
+      <div class="delta" style="color:var(--label-2);margin-top:8px">${pesoAtual ? `Você tem ${pctAbs(pesoAtual, 1)} do patrimônio em cripto (${esc([...m.pos.map((x) => x.papel), ...(pf.valor ? ["fora da B3"] : [])].join(", "))}).` : "Hoje a carteira não tem cripto."} ${teto == null ? "" : teto > 0 ? `Seu teto em Estratégia: ${pctAbs(teto, 1)} do patrimônio.` : "Teto em Estratégia: 0%, só acompanhar."} Fonte: ${esc(d.fonte)}${d.velho ? " (última cotação guardada)" : ""}, ${esc(dataCurta(d.em))}.</div>
     </div>
+
+    ${pf.html}
 
     ${cw?.leitura ? callout(`Leitura do report de ${mesCurto(estado.faces.investimentos.edicao.edicao)}.`, esc(cw.leitura), "tint") : ""}
 
@@ -169,7 +258,7 @@ export async function telaCripto(el, opts = {}) {
       <div class="tabela"><table>
         <thead><tr><th>Peso</th><th>Parte do risco</th><th>Vol. carteira</th><th>Ao ano, ${m.n}m</th><th>Pior queda</th></tr></thead>
         <tbody><tr class="ref"><td>Sem cripto</td><td>—</td><td>${fAbs1(j.cart.vol)}</td><td class="${cls(j.cart.anual)}">${f1(j.cart.anual)}</td><td class="neg">${f1(j.cart.queda)}</td></tr>
-        ${m.pesos.map((p) => `<tr><td>${Math.round(p.w * 100)}% em ${p.k === "btc" ? "bitcoin" : "ethereum"}</td><td><b>${fAbs1(p.fatia)}</b></td><td>${fAbs1(p.vol)}</td><td class="${cls(p.hist.anual)}">${f1(p.hist.anual)}</td><td class="neg">${f1(p.hist.queda)}</td></tr>`).join("")}</tbody>
+        ${m.pesos.map((p) => `<tr class="${p.teto ? "teto" : ""}"><td>${pctAbs(p.w * 100, p.w * 100 % 1 ? 1 : 0)} em ${p.k === "btc" ? "bitcoin" : "ethereum"}${p.teto ? " · seu teto" : ""}</td><td><b>${fAbs1(p.fatia)}</b></td><td>${fAbs1(p.vol)}</td><td class="${cls(p.hist.anual)}">${f1(p.hist.anual)}</td><td class="neg">${f1(p.hist.queda)}</td></tr>`).join("")}</tbody>
       </table></div>
       <p class="rodape-secao num">"Parte do risco" é a fatia da variância da carteira que o ativo passaria a responder, com a volatilidade e a correlação medidas acima. As duas últimas colunas são o contrafactual: o peso rebalanceado todo mês, tirado proporcionalmente do resto da carteira, nos mesmos ${m.n} meses.${p2 ? ` Com 2% em bitcoin, ${fAbs1(p2.fatia)} do risco da sua carteira viria dele (na 60/40 da BlackRock, ~5%)${p2.fatia < 0.05 ? `: menos, porque a correlação medida em reais é ${j.btc.cCart < 0.2 ? "baixa" : "moderada"} (${fc(j.btc.cCart)})` : `: mais, porque a sua carteira é mais calma que uma 60/40`}. Teste de estresse: se a correlação subisse a 0,5 (a da Fidelity com ações), a fatia iria a ${fAbs1(orcamento(0.02, j.btc.vol, j.cart.vol, 0.5).fatia)}; em crise, correlações sobem.` : ""}</p>
     </section>` : `<div class="callout warn"><b>Série curta.</b> Para medir correlação e risco contra a carteira são precisos 12 meses em comum; a fonte de reserva só tem 365 dias.</div>`}
@@ -195,6 +284,15 @@ export async function telaCripto(el, opts = {}) {
       <p class="rodape-secao">Análise para apoiar a sua decisão, não recomendação de investimento: o app não é consultor registrado. O peso é decisão sua, no "Teto de cripto" da aba Estratégia (0 = só acompanhar); o report do Cowork respeita esse teto. ${opts.noReport ? "A mesma visão está no Explorar, em Investimentos › Cripto." : "Também aparece como seção do report de investimentos."}</p>
     </section>`;
 
+  $("#cr-novo", el)?.addEventListener("click", () => registrar(agora, () => telaCripto(el, opts)));
+  $$("[data-apagar]", el).forEach((b) => b.addEventListener("click", () => {
+    const fechar = abrirSheet("Apagar registro", `<p class="rpt-p">Apagar este registro de cripto? O custo e o peso são recalculados; o arquivo no Drive é atualizado.</p><button class="btn-primario perigo" id="cr-apagar-ok">Apagar</button>`, (sh) => {
+      $("#cr-apagar-ok", sh).addEventListener("click", () => {
+        salvarConfig("cripto", { movimentos: (estado.config.cripto?.movimentos || []).filter((x) => x.id !== b.dataset.apagar) }, "Registro apagado");
+        fechar(); telaCripto(el, opts);
+      });
+    });
+  }));
   if (m.n < 12) return;
   const base = (() => { const [a, mm] = m.de.split("-").map(Number); return mm === 1 ? `${a - 1}-12` : `${a}-${String(mm - 1).padStart(2, "0")}`; })();
   const pts = (xs) => { let v = 1; return [0, ...xs.map((r) => ((v *= 1 + r) - 1) * 100)]; };

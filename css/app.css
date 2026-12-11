@@ -368,3 +368,14 @@ details.cel .mais b { display: block; color: var(--label); font: var(--t-footnot
 .cripto-nome { display: inline-flex; align-items: center; gap: 6px; font: var(--t-subhead); color: var(--label-2); }
 .cripto-nome i { width: 10px; height: 10px; border-radius: 50%; }
 .tabela tr.ref td { color: var(--label-2); }
+
+/* v0.9.8 · registro de cripto fora da B3 */
+.form-cripto { padding: 0 var(--s4) var(--s4); }
+.form-cripto input { width: 100%; font: var(--t-body); color: var(--label); background: var(--fill-3); border: 0; border-radius: 10px; padding: 10px 12px; min-height: 44px; outline: none; }
+.form-cripto input:focus { box-shadow: 0 0 0 2px var(--tint); }
+.form-cripto .btn-primario { display: block; margin: var(--s4) auto 0; }
+.cr-aviso { min-height: 20px; margin: var(--s2) 0 0; font: var(--t-footnote); color: var(--label-2); }
+.cr-aviso.warn { color: var(--alerta-ink); }
+.btn-primario.perigo { background: var(--ruim); display: block; margin: var(--s4) auto; }
+.tabela tr.teto td { font-weight: 600; color: var(--label); }
+.nw { white-space: nowrap; }

@@ -1,7 +1,7 @@
 // Configuração do app. Nada aqui é segredo: o Client ID OAuth é público por natureza
 // e só funciona nas origens autorizadas no Google Cloud Console.
 window.FINANCAS_CONFIG = {
-  VERSAO: "0.9.7",
+  VERSAO: "0.9.8",
 
   // "ID do cliente" OAuth (tipo Aplicativo da Web). Ver README, passo 2.
   GOOGLE_CLIENT_ID: "151143475731-vs1hrbcnqv7pn73v9tqjc9ken8b7hgoe.apps.googleusercontent.com",

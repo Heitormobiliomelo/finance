@@ -137,7 +137,7 @@ export function tarefas(hoje = new Date()) {
       ficha: {
         oque: "Executar na corretora, total ou parcialmente, as compras e vendas recomendadas.",
         porque: "A recomendação só vira resultado se for executada; o report seguinte mede a efetividade, inclusive do que não foi feito.",
-        como: ["Leia a seção de ações do report.", "Execute na XP, respeitando o teto de R$ 20 mil de vendas de ações por mês (ETF não tem isenção).", "Não precisa confirmar nada: a seção Execução lê a aba Negociações da B3."],
+        como: ["Leia a seção de ações do report.", "Execute na XP, respeitando o teto de R$ 20 mil de vendas de ações por mês (ETF não tem isenção).", "Cripto direta (Nubank Cripto) não passa pela B3: registre a compra em Explorar › Investimentos › Cripto.", "Não precisa confirmar nada: a seção Execução lê a aba Negociações da B3."],
         quando: `Depois do report do dia ${CFG.ciclo.investimentos.report}, quando quiser.`,
         onde: "Corretora (XP). Conferência: Investimentos › Execução.",
       },

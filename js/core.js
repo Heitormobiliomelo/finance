@@ -81,7 +81,7 @@ export const estado = {
   inventario: ler("inventario"),            // arquivos das pastas de entrada e de relatórios (aba Dados)
   historicoCartao: ler("historicoCartao"),  // AAAA-MM -> resumo de cada fatura lida da nuvem
   pluggy: ler("pluggy"),                    // _sync_pluggy.json: última sincronização do Open Finance
-  config: { metas: ler("config:metas"), premissas: ler("config:premissas") },   // metas_cartao.json e premissas.json
+  config: { metas: ler("config:metas"), premissas: ler("config:premissas"), cripto: ler("config:cripto") },   // metas_cartao.json, premissas.json, cripto_carteira.json
   token: null, tokenExp: 0,
 };
 export const temDados = () => FACES.some((f) => estado.faces[f].edicao);
@@ -508,6 +508,7 @@ export function responder(face, edicao, id, campo, valor) {
 export const CONFIGS = {
   metas: { arquivo: "metas_cartao.json", face: "cartao" },
   premissas: { arquivo: "premissas.json", face: "investimentos" },
+  cripto: { arquivo: "cripto_carteira.json", face: "investimentos" },   // v0.9.8: compras e vendas de cripto fora da B3
 };
 async function sincronizarConfig(chave) {
   const c = CONFIGS[chave], fc = CFG.faces[c.face];
