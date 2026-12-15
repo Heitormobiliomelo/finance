@@ -155,7 +155,8 @@ export function blocoNubank(escuro = false) {
   const ep = estadoPluggy();
   const situ = ep.status === "ativa" ? `Hoje o Open Finance está ativo (sincronizou ${dataCurta(ep.p.em)}): a fatura chega sozinha depois do dia ${CFG.ciclo.cartao.fechamento}.`
     : ep.status === "parada" ? `O Open Finance está parado há ${Math.round(ep.dias)} dias.`
-    : ep.status === "erro" ? "O Open Finance teve erro na última sincronização." : "O Open Finance ainda não sincronizou.";
+    : ep.status === "erro" ? "O Open Finance teve erro na última sincronização."
+    : ep.status === "conferir" ? "O Open Finance está conectado, mas a última fatura não fechou com o total do Nubank: o sync tenta de novo amanhã; se não fechar, exporte o CSV." : "O Open Finance ainda não sincronizou.";
   const b1 = escuro ? "btn-acao" : "btn-primario", b2 = escuro ? "btn-acao" : "btn-secundario";
   return `<div class="nubank-duo${escuro ? " escuro" : ""}">
     <p class="nd-lembrete"><b>Para a fatura do Nubank chegar, basta um dos dois.</b> ${situ}</p>
@@ -304,11 +305,15 @@ export function estadoPluggy(p = estado.pluggy) {
   const dias = (Date.now() - new Date(p.em).getTime()) / 864e5;
   const vence = (p.itens || []).map((i) => i.consentimento_ate).filter(Boolean).sort()[0] || null;
   const diasVence = vence ? (new Date(vence).getTime() - Date.now()) / 864e5 : null;
-  const status = (p.erros || []).length ? "erro" : dias > 2 ? "parada" : "ativa";
-  return { status, dias, vence, diasVence, p };
+  // v0.9.10: erro de dados (fatura que não fecha com o Open Finance) não é conexão caída: não manda reconectar.
+  // tipo "dados" vem do sync; relatórios antigos sem tipo: a mensagem de fatura começa com "fatura AAAA-MM".
+  const ehDados = (e) => e.tipo === "dados" || /^fatura \d{4}-\d{2}/.test(e.erro || "");
+  const conexao = (p.erros || []).filter((e) => !ehDados(e)), dados = (p.erros || []).filter(ehDados);
+  const status = conexao.length ? "erro" : dias > 2 ? "parada" : dados.length ? "conferir" : "ativa";
+  return { status, dias, vence, diasVence, p, conexao, dados, avisos: p.avisos || [] };
 }
 function secaoConexoes() {
-  const rot = { possivel: ["Possível", "tint"], ativa: ["Ativa", "pos"], erro: ["Com erro", "neg"], parada: ["Parada", "warn"], indisponivel: ["Indisponível", ""] };
+  const rot = { possivel: ["Possível", "tint"], ativa: ["Ativa", "pos"], erro: ["Com erro", "neg"], conferir: ["Conferir fatura", "warn"], parada: ["Parada", "warn"], indisponivel: ["Indisponível", ""] };
   const ep = estadoPluggy();
   const st = (c) => (c.id === "pluggy" ? ep.status : c.status);
   const sub = (c) => c.id === "pluggy" && ep.p ? `${(ep.p.itens || []).length} conexões · sincronizado ${dataCurta(ep.p.em)}` : c.cobre;
@@ -337,10 +342,12 @@ function sheetConexao(c) {
   abrirSheet(c.nome, `
     <div class="card"><div class="ponte num" style="border:0;margin:0;padding:0">
       <div><span>Última sincronização</span><b>${dataCurta(p.em)}</b></div>
-      <div><span>Conexões</span><b>${(p.itens || []).length}${(p.erros || []).length ? ` · ${p.erros.length} erro` : ""}</b></div>
+      <div><span>Conexões</span><b>${(p.itens || []).length}${ep.conexao.length ? ` · ${ep.conexao.length} com erro` : " · todas ok"}</b></div>
       <div><span>Consentimento</span><b>${ep.vence ? dataDia(ep.vence) : "n/d"}</b></div>
     </div></div>
-    ${(p.erros || []).length ? callout("Conexão com erro.", p.erros.map((e) => `${esc(e.item)}: ${esc(e.erro)}`).join("; ") + ". As outras seguiram normalmente; reconecte no Meu Pluggy se persistir.", "warn") : ""}
+    ${ep.conexao.length ? callout("Conexão com erro.", ep.conexao.map((e) => `${esc(e.item)}: ${esc(e.erro)}`).join("; ") + ". As outras seguiram normalmente; reconecte no Meu Pluggy se persistir.", "warn") : ""}
+    ${ep.dados.length ? callout("Fatura não conferiu; a conexão está boa.", ep.dados.map((e) => `${esc(e.item)}: ${esc(e.erro)}`).join("; ") + ". Não precisa reconectar: o sync tenta de novo todo dia e, se não fechar, exporte o CSV dessa fatura no app do Nubank.", "warn") : ""}
+    ${ep.avisos.length ? callout("Ajuste automático.", ep.avisos.map((e) => `${esc(e.item)}: ${esc(e.aviso)}`).join("; ") + ".", "tint") : ""}
     ${ep.status === "parada" ? callout("Sem sincronizar há " + Math.round(ep.dias) + " dias.", "O mais comum é o PC ter ficado desligado ou a autorização do Google ter caído: no computador, toque em Religar autorização do Google (seção Fatura do Nubank). Se não for isso, confira a tarefa 'Financas - Open Finance' no Agendador do Windows.", "warn") : ""}
     <div class="rotulo-grupo">Bancos</div>
     <div class="lista">${(p.itens || []).map((i) => lin(esc(i.banco), `${i.contas} ${i.contas === 1 ? "conta" : "contas"}${i.status ? ` · ${esc(STATUS_ITEM[i.status] || String(i.status).toLowerCase())}` : ""}`, i.consentimento_ate ? `até ${new Date(i.consentimento_ate).toLocaleDateString("pt-BR")}` : "")).join("")}</div>

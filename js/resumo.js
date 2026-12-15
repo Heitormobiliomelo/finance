@@ -87,7 +87,10 @@ function painelAgora(c, i, ms) {
   if (p?.tipo === "pluggy") {
     return `<div class="tile-escuro">
       <div class="agora-cab"><div><div class="eyebrow">Open Finance</div><h2>${p.ep.status === "erro" ? "Conexão com erro" : `Sincronização parada há ${Math.round(p.ep.dias)} dias`}</h2></div></div>
-      ${brief({ fazer: "No computador, toque em <b>Religar autorização do Google</b> e autorize sua conta.", porque: "A autorização do Google caiu (revogada, senha trocada ou 6 meses sem uso); é ela que deixa a fatura chegar sozinha.", objetivo: "Fatura e saldos voltando a entrar todo dia às 7h30, sem upload.", proximo })}
+      ${p.ep.status === "erro"
+        // v0.9.10: conexão de banco com erro se resolve no Meu Pluggy; religar o Google não adianta.
+        ? brief({ fazer: `Abra o <b>Meu Pluggy</b> (meu.pluggy.ai) e reconecte ${esc(p.ep.conexao.map((e) => e.item).join(", "))} (login no próprio banco).`, porque: `A sincronização rodou, mas o banco recusou: ${esc(p.ep.conexao.map((e) => e.erro).join("; "))}.`, objetivo: "Fatura e saldos voltando a entrar todo dia às 7h30, sem upload.", proximo })
+        : brief({ fazer: "No computador, toque em <b>Religar autorização do Google</b> e autorize sua conta.", porque: "A autorização do Google caiu (revogada, senha trocada ou 6 meses sem uso); é ela que deixa a fatura chegar sozinha.", objetivo: "Fatura e saldos voltando a entrar todo dia às 7h30, sem upload.", proximo })}
       ${blocoNubank(true)}
     </div>`;
   }
@@ -223,7 +226,8 @@ function alertas(c, i) {
   }
   // Open Finance: erro, parada ou consentimento perto de vencer.
   const ep = estadoPluggy();
-  if (ep.status === "erro") out.push({ face: "cartao", nivel: "warn", t: "Open Finance com erro", d: esc(ep.p.erros.map((e) => e.item).join(", ")) + " · as outras conexões seguiram", ir: "dados" });
+  if (ep.status === "erro") out.push({ face: "cartao", nivel: "warn", t: "Open Finance com erro", d: esc(ep.conexao.map((e) => e.item).join(", ")) + " · as outras conexões seguiram", ir: "dados" });
+  if (ep.dados?.length) out.push({ face: "cartao", nivel: "warn", t: "Fatura não conferiu com o Open Finance", d: "conexão boa, não precisa reconectar · o sync tenta de novo amanhã; se persistir, exporte o CSV", ir: "dados" });
   if (ep.status === "parada") out.push({ face: "cartao", nivel: "warn", t: `Open Finance parado há ${Math.round(ep.dias)} dias`, d: "PC desligado ou autorização do Google caída: ligue o PC ou toque em Religar autorização do Google nele", ir: "dados" });
   if (ep.diasVence != null && ep.diasVence < 30) out.push({ face: "cartao", nivel: ep.diasVence < 7 ? "crit" : "warn", t: `Consentimento do Open Finance vence em ${Math.max(0, Math.round(ep.diasVence))} dias`, d: "renove no Meu Pluggy", ir: "dados" });
   return out.sort((a, b) => PESO[a.nivel] - PESO[b.nivel]);

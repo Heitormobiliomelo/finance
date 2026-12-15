@@ -90,7 +90,7 @@ export function tarefas(hoje = new Date()) {
 
   // 4. Consentimento e conexões do Open Finance.
   if (ep.p) {
-    const erro = (ep.p.erros || []).length, dv = ep.diasVence;
+    const erro = ep.conexao.length, dv = ep.diasVence;
     const t = { id: "consent", t: "Consentimento do Open Finance", grupo: "proximas", nivel: "", ordem: ep.vence ? new Date(ep.vence) : null,
       ficha: {
         oque: `Renovar no Meu Pluggy o consentimento dos ${(ep.p.itens || []).length} bancos conectados.`,
@@ -100,7 +100,7 @@ export function tarefas(hoje = new Date()) {
         onde: "Meu Pluggy (navegador).",
       },
       acoes: [{ tipo: "link", rotulo: "Abrir o Meu Pluggy", url: "https://meu.pluggy.ai" }] };
-    if (erro) Object.assign(t, { grupo: "agora", nivel: "warn", chip: "Com erro", linha: `Reconecte ${ep.p.erros.map((e) => e.item).join(", ")} no Meu Pluggy; as outras conexões seguiram.` });
+    if (erro) Object.assign(t, { grupo: "agora", nivel: "warn", chip: "Com erro", linha: `Reconecte ${ep.conexao.map((e) => e.item).join(", ")} no Meu Pluggy; as outras conexões seguiram.` });
     else if (dv != null && dv < 30) Object.assign(t, { grupo: "agora", nivel: dv < 7 ? "crit" : "warn", chip: `Vence ${emDias(Math.max(0, Math.round(dv)))}`, linha: `Renove antes de ${dataDia(ep.vence)} para a fatura não parar.` });
     else Object.assign(t, { nivel: "", chip: ep.vence ? mesCurto(String(ep.vence).slice(0, 7)) : "Anual", linha: ep.vence ? `Válido até ${dataDia(ep.vence)} (${Math.round(dv)} dias)` : "Renovação anual" });
     out.push(t);
