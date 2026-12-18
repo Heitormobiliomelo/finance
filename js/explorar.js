@@ -1,7 +1,7 @@
 // Explorar: as duas visões livres, separadas dos reports. Filtros de período, categoria, estabelecimento,
 // classe e ativo sobre o histórico inteiro que já está na nuvem (faturas do Nubank e relatórios da B3).
 // Nada aqui pede ação: é leitura. Os filtros ficam guardados no aparelho.
-import { $, $$, esc, brl, brlC, brlD, brlK, pct, pp, cls, mesCurto, mesLongo, estado, ler, gravar, abrirSheet, hojeAm, temToken, SESSAO_VENCIDA, faturaAberta, dataCurta, CFG } from "./core.js";
+import { $, $$, esc, brl, brlC, brlD, brlK, pct, pp, cls, mesCurto, mesLongo, estado, ler, gravar, abrirSheet, hojeAm, temToken, SESSAO_VENCIDA, faturaAberta, dataCurta, CFG, edicaoDe } from "./core.js";
 import { barras, linhas, kEixo } from "./charts.js";
 import { submerso, concentracao } from "./viz.js";
 import { chips, segCard, ligar, ranking, metricas } from "./ui.js";
@@ -45,12 +45,12 @@ export function renderExplorar(el, sub, irSub) {
   const corpo = $("#exp-corpo", el);
   const re = () => renderExplorar(el, `${lado}-${s}`, irSub);
   if (lado === "c") {
-    const e = estado.faces.cartao.edicao;
+    const e = edicaoDe("cartao");
     if (s === "gastos") return telaGastos(corpo, re);
     if (!e) return semEdicao(corpo, "do cartão");
     return ({ padroes: telaPadroes, parcelas: telaParcelas, simular: telaSimular })[s](corpo, e);
   }
-  const e = estado.faces.investimentos.edicao;
+  const e = edicaoDe("investimentos");
   if (s === "cripto") return telaCripto(corpo);   // cotações públicas: funciona até sem edição
   if (s === "historico" || s === "ativos" || s === "movimentos") return comB3(corpo, () => ({ historico: telaHistorico, ativos: telaAtivos, movimentos: telaMovimentos })[s](corpo, re));
   if (!e) return semEdicao(corpo, "de investimentos");
@@ -118,7 +118,7 @@ function telaGastos(el, re) {
   // v0.9.5: a fatura ainda sem CSV (aberta, do Open Finance) entra só quando escolhida em "1 mês": é parcial e
   // não se mistura com as fechadas nos outros períodos nem é julgada contra a meta.
   const ab = faturaAberta(), f = F.c, usarAb = !!ab && f.per === "1m" && f.mes === ab.mes;
-  const e = estado.faces.cartao.edicao;
+  const e = edicaoDe("cartao");
   // v0.9.7: "Futuras" = as faturas depois da última com lançamento real (fechada ou aberta), só com as parcelas já
   // contratadas, compra a compra (a mesma agenda da aba Parcelas). Todos os filtros abaixo valem para elas.
   const ultReal = [meses[meses.length - 1], ab?.mes].filter(Boolean).sort().pop();

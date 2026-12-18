@@ -2,7 +2,7 @@
 // Cada tarefa responde o quê, por quê, como, quando e onde; o status sai dos dados (inventário do Drive,
 // _sync_pluggy.json, reports lidos, registro do report), nunca de uma marcação manual.
 // Grupos: Agora (precisa de você hoje) · Próximas (com data) · Automáticas (só se falhar) · Quando quiser.
-import { $, $$, esc, brlK, brlMil, mesCurto, mesLongo, somaMeses, dataCurta, dataDia, estado, CFG, atraso, edicaoEsperada, abrirSheet, emit } from "./core.js";
+import { $, $$, esc, brlK, brlMil, mesCurto, mesLongo, somaMeses, dataCurta, dataDia, estado, CFG, atraso, edicaoEsperada, abrirSheet, emit, edicaoDe } from "./core.js";
 import { situacao, estadoPluggy, janelaTxt, confirmarEnvio, religar } from "./dados.js";
 import { ultimoReport } from "./report.js";
 import { ACAO, conferirExecucao } from "./execucao.js";
@@ -145,7 +145,7 @@ export function tarefas(hoje = new Date()) {
   }
 
   // 7. Estratégia: a única decisão do app, quando você quiser.
-  const prem = estado.config?.premissas, ec = estado.faces.cartao.edicao;
+  const prem = estado.config?.premissas, ec = edicaoDe("cartao");
   out.push({ id: "estrategia", t: "Estratégia", grupo: "livre", nivel: "", chip: "Quando quiser",
     linha: [prem?.atualizado_em ? `Premissas de ${new Date(prem.atualizado_em).toLocaleDateString("pt-BR")}` : "Premissas no padrão", ec ? `meta do cartão ${brlMil(metaDe(ec, mesAlvo(ec)))}/mês` : null].filter(Boolean).join(" · "),
     ficha: {

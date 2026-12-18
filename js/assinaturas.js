@@ -3,7 +3,7 @@
 // Seção nativa do report do cartão: sai sozinha das faturas lidas do Drive, sem depender do Cowork.
 // Leitura de data viz (docs/DATAVIZ_BENCHMARK.md): ranking por custo, total na manchete com o recorte dito
 // ("por mês", "por ano", "% da meta"), selo só onde há evidência (uso medido, reajuste, cobrança dupla).
-import { esc, brl, brlC, brlK, brlMil, mesCurto, mesLongo, somaMeses, estado } from "./core.js";
+import { esc, brl, brlC, brlK, brlMil, mesCurto, mesLongo, somaMeses, estado, edicaoDe } from "./core.js";
 import { metaDe, mesAlvo } from "./cartao.js";
 
 const PARC = /parcela\s+\d+\s*\/\s*\d+/i;
@@ -139,7 +139,7 @@ function detalhe(a) {
 export const secaoAssinaturas = {
   num: null, curto: "Assinaturas", titulo: "Assinaturas ativas",
   render(el) {
-    const e = estado.faces.cartao.edicao;
+    const e = edicaoDe("cartao");
     const r = detectarAssinaturas(estado.historicoCartao, e?.edicao);
     if (!r || !r.ativas.length) { el.innerHTML = `<div class="estado-face"><b>Nenhuma assinatura encontrada</b>As assinaturas saem das faturas lidas do Drive. Toque em atualizar para buscar.</div>`; return; }
     const meta = e?.meta ? metaDe(e, mesAlvo(e)) : null;

@@ -3,7 +3,7 @@
 // "Placar do Time": cards com seletor interno, alertas com "Ver", faixa da semana.
 // v0.4 (menos carga): título do tile é a própria ação; dois indicadores acionáveis; alertas top 3;
 // sobe e desce saiu daqui (foi para as faces).
-import { $, esc, brl, brlD, brlK, brlMil, pct, pp, cls, clsGasto, n1, mesCurto, mesLongo, somaMeses, ICONE, estado, atraso, CFG, edicaoEsperada, FACES } from "./core.js";
+import { $, esc, brl, brlD, brlK, brlMil, pct, pp, cls, clsGasto, n1, mesCurto, mesLongo, somaMeses, ICONE, estado, atraso, CFG, edicaoEsperada, FACES, edicaoDe } from "./core.js";
 import { sparkline, barras, kEixo } from "./charts.js";
 import { bullet } from "./viz.js";
 import { chips, segCard, ligar, anel, brief, semana, alerta } from "./ui.js";
@@ -114,7 +114,7 @@ function painelAgora(c, i, ms) {
 
 // ---------- Cards por face, com seletor interno ----------
 function cardCartao(st) {
-  const e = st.edicao;
+  const e = edicaoDe("cartao");
   if (!e) return cardVazio("cartao", "Cartão", st.erro);
   const f = e.fatura, meta = metaDe(e, e.edicao);
   const fech = (e.serie || []).filter((s) => s.status === "fechado").slice(-12);
@@ -139,7 +139,7 @@ function cardCartao(st) {
 }
 
 function cardInvest(st) {
-  const e = st.edicao;
+  const e = edicaoDe("investimentos");
   if (!e) return cardVazio("investimentos", "Investimentos", st.erro);
   const p = e.patrimonio || {};
   const cons = (e.cards || []).find((x) => x.id === "consolidado");
@@ -151,7 +151,7 @@ function cardInvest(st) {
   const gap = cons && cons.carteira_pct != null && cons.benchmark_pct != null ? cons.carteira_pct - cons.benchmark_pct : null;
   const corpo = sel.invest === "mes"
     ? `<div class="rotulo">Patrimônio B3</div><div class="valor num" style="font:600 calc(28px * var(--esc))/calc(34px * var(--esc)) var(--font-rounded)">${brl(p.atual)}</div>
-       <div class="linha num">${varP != null ? `<span class="${cls(varP)}">${brlD(varP)}</span> · ` : ""}TWR <span class="${cls(p.twr_mes_pct)}">${pct(p.twr_mes_pct)}</span>${cdiMes != null ? ` · CDI ${pct(cdiMes)}` : ""}</div>
+       <div class="linha num">${varP != null ? `<span class="${cls(varP)}">${brlD(varP)}</span> · ` : ""}${p.twr_mes_pct != null ? `TWR <span class="${cls(p.twr_mes_pct)}">${pct(p.twr_mes_pct)}</span>` : "rendimento e TWR com o report"}${cdiMes != null ? ` · CDI ${pct(cdiMes)}` : ""}</div>
        ${cdiMes != null && p.twr_mes_pct != null ? `<div class="linha num"><span class="${cls(p.twr_mes_pct - cdiMes)}">${pp(p.twr_mes_pct - cdiMes)}</span> vs CDI no mês</div>` : ""}`
     : `<div class="rotulo">Consolidado vs ${esc(cons?.benchmark_nome || "CDI")} · ${esc(cons?.janela || "12m")}</div><div class="valor num" style="font:600 calc(28px * var(--esc))/calc(34px * var(--esc)) var(--font-rounded)">${pct(cons?.carteira_pct, 1)}</div>
        <div class="linha num"><span class="${cls(gap)}">${pp(gap)}</span> vs ${pct(cons?.benchmark_pct, 1)}</div>`;
@@ -167,7 +167,7 @@ function cardInvest(st) {
 function miniCards(c, i) {
   // Só indicadores que levam a uma ação: quanto dezembro fecha com o plano atual e quanto as parcelas liberam.
   const out = [];
-  const ec = c.edicao;
+  const ec = edicaoDe("cartao");
   if (ec) {
     const pr = projecaoPlano(ec), gap = pr.total - pr.meta;
     out.push(mini("cartao", "simular", `${mesLongo(pr.mes).split(" ")[0].replace(/^./, (x) => x.toUpperCase())} projetado`, brl(pr.total), `${gap > 0 ? brl(gap) + " acima" : brl(-gap) + " abaixo"} da meta de ${brlMil(pr.meta)}${pr.ajustado ? " · seu plano" : " · na média"}`, gap > 0 ? "neg" : "pos"));
@@ -199,7 +199,7 @@ function aviso(face) {
 const PESO = { crit: 0, warn: 1, info: 2 };
 function alertas(c, i) {
   const out = [];
-  const ec = c.edicao, ei = i.edicao;
+  const ec = edicaoDe("cartao"), ei = i.edicao;   // números do cartão: a edição mais nova; efetividade e cards: só o report
   if (ec) {
     (ec.categorias || []).filter((k) => k.teto && k.media_12m > k.teto).sort((a, b) => b.media_12m / b.teto - a.media_12m / a.teto).slice(0, 3)
       .forEach((k) => out.push({ face: "cartao", nivel: k.media_12m > 2 * k.teto ? "crit" : "warn", t: `${esc(k.nome)} ${n1(k.media_12m / k.teto)}x o teto`, d: `média 12m ${brl(k.media_12m)} · teto ${brl(k.teto)} · excesso ${brl(k.media_12m - k.teto)}/mês`, ir: "cartao", sub: "simular" }));
@@ -220,8 +220,9 @@ function alertas(c, i) {
     CFG.fontes.filter((f) => f.obrigatoria).forEach((f) => {
       const s = situacao(f), face = f.face;
       if (s.atraso > 0) out.push({ face, nivel: "crit", t: `Falta ${esc(f.nome.toLowerCase())} de ${mesCurto(somaMeses(s.ultimo, 1))}`, d: `${esc(f.origem)} · prazo já passou; toque para ver onde baixar`, ir: "dados" });
-      const ed = estado.faces[face].edicao?.edicao;
-      if (s.ultimo && ed && s.ultimo > ed) out.push({ face, nivel: "warn", t: `${mesCurto(s.ultimo)} na nuvem, relatório em ${mesCurto(ed)}`, d: `o ${face === "cartao" ? "report do dia " + CFG.ciclo.cartao.report : "report do dia " + CFG.ciclo.investimentos.report} gera o relatório novo`, ir: "dados" });
+      // v0.10: o app lê o arquivo novo sozinho; só avisa se ainda não leu (o report do Cowork não é mais pré-requisito).
+      const ed = edicaoDe(face)?.edicao;
+      if (s.ultimo && ed && s.ultimo > ed) out.push({ face, nivel: "warn", t: `${mesCurto(s.ultimo)} na nuvem, app em ${mesCurto(ed)}`, d: `toque em atualizar: o app lê o arquivo novo sozinho, sem esperar o report${estado.faces[face].erroApp ? ` · ${esc(estado.faces[face].erroApp)}` : ""}`, ir: "dados" });
     });
   }
   // Open Finance: erro, parada ou consentimento perto de vencer.
@@ -249,7 +250,7 @@ function secaoAlertas(c, i) {
 // ---------- Cartão × carteira ----------
 function cruzar(c, i) {
   if (!c.edicao || !i.serie?.length) return null;
-  const fat = Object.fromEntries((c.edicao.serie || []).filter((s) => s.status === "fechado").map((s) => [s.mes, s.fatura]));
+  const fat = Object.fromEntries((edicaoDe("cartao").serie || []).filter((s) => s.status === "fechado").map((s) => [s.mes, s.fatura]));
   const rows = i.serie.filter((r) => fat[r.mes] != null && r.rendimento_brl != null).slice(-12);
   if (rows.length < 3) return null;
   const meses = rows.map((r) => ({ mes: r.mes, fatura: fat[r.mes], rend: r.rendimento_brl, fluxo: r.fluxo_brl }));

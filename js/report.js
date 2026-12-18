@@ -229,18 +229,20 @@ const sel = {};   // por face: { mes, secao }
  * Report de uma face. opts.extra: seções nativas do app acrescentadas no fim ({curto, titulo, render(el)}).
  * opts.semReport(el): o que mostrar quando não há report no Drive (as telas do app).
  */
-export async function renderReport(el, face, { titulo, sub, irSub, extra = [], semReport }) {
+export async function renderReport(el, face, { titulo, sub, irSub, extra = [], semReport, topo = null }) {
   await carregarListaDemo();
   const lista = reportsDe(face);
   const s = (sel[face] ||= { mes: null, secao: 0 });
+  s.topo = topo;   // v0.10: atalho para o mês que o app já montou e o report ainda não cobre
   if (sub && /^s\d+$/.test(sub)) s.secao = +sub.slice(1);
   if (sub === "execucao") s.mes = null;   // a Execução é do report mais recente
   if (!lista.length) { semReport(el); return; }
   const r = lista.find((x) => x.mes === s.mes) || lista[0];
   s.mes = r.mes;
-  el.innerHTML = `<h1 class="large-title">${esc(titulo)}</h1>
+  el.innerHTML = `<h1 class="large-title">${esc(titulo)}</h1>${s.topo?.html || ""}
     <div class="rpt-meses">${lista.length > 1 ? `<button class="btn-texto" id="rpt-mes">${esc(mesLongo(r.mes))} <span aria-hidden="true">▾</span></button>` : `<span class="large-sub">${esc(mesLongo(r.mes))}</span>`}</div>
     <div class="estado-face" id="rpt-carregando">Abrindo o report…</div>`;
+  s.topo?.ligar?.(el);
   let rep;
   const aqui = () => location.hash.slice(1).split("/")[0] === face;   // o usuário pode ter trocado de aba enquanto baixava
   try { rep = partirReport(await baixarHtml(r)); }
@@ -259,7 +261,7 @@ function desenhar(el, face, r, rep, secoes, lista, irSub, titulo, sub) {
   const nome = (x) => (x.num ? `${x.num} · ` : "") + x.curto;
   const atual = i === 0 ? null : secoes[i - 1];
   const prox = secoes[i] || null, ant = i > 0 ? (i === 1 ? { curto: "Capa" } : secoes[i - 2]) : null;
-  el.innerHTML = `<h1 class="large-title">${esc(titulo)}</h1>
+  el.innerHTML = `<h1 class="large-title">${esc(titulo)}</h1>${s.topo?.html || ""}
     <div class="rpt-meses">${lista.length > 1 ? `<button class="btn-texto" id="rpt-mes">${esc(mesLongo(r.mes))} <span aria-hidden="true">▾</span></button>` : `<span class="large-sub">${esc(mesLongo(r.mes))}</span>`}</div>
     <nav class="chips rpt-nav" aria-label="Seções do report">
       <button data-s="0" aria-selected="${i === 0}">Capa</button>
@@ -294,12 +296,13 @@ function desenhar(el, face, r, rep, secoes, lista, irSub, titulo, sub) {
     window.scrollTo({ top: 0 });
   }));
   const ch = $(`.rpt-nav [aria-selected="true"]`, el); if (ch) $(".rpt-nav", el).scrollLeft = ch.offsetLeft - 16;
+  s.topo?.ligar?.(el);
   $("#rpt-mes", el)?.addEventListener("click", () => {
     const fechar = abrirSheet("Reports", `<div class="lista">${lista.map((x) => `<button class="cel" data-mes="${x.mes}"><div class="principal"><div class="t">${esc(mesLongo(x.mes))}</div><div class="d">${esc(x.name)}</div></div>${x.mes === r.mes ? `<div class="direita" style="color:var(--tint)">✓</div>` : ""}</button>`).join("")}</div>
       <p class="rodape-secao">Um report por mês: entre revisões do mesmo mês, vale a gravada por último.</p>`, (sh) => {
       $$("[data-mes]", sh).forEach((b) => b.addEventListener("click", async () => {
         fechar(); s.mes = b.dataset.mes; s.secao = 0; history.replaceState(null, "", `#${face}`);
-        renderReport(el, face, { titulo, sub, irSub, extra: secoes.filter((x) => x.tipo === "app"), semReport: () => { } });
+        renderReport(el, face, { titulo, sub, irSub, extra: secoes.filter((x) => x.tipo === "app"), semReport: () => { }, topo: s.topo });
       }));
     });
   });

@@ -3,7 +3,7 @@
 // pede o preço, nada do usuário vai junto. Guardadas no aparelho por 6 horas.
 // A conta de risco é a da BlackRock ("Sizing bitcoin in portfolios", dez/24): o peso se escolhe pela fatia do
 // risco total que o ativo passa a responder, não pelo retorno esperado.
-import { $, $$, esc, brl, brlC, brlK, pct, pctAbs, cls, mesCurto, mesLongo, estado, ler, gravar, dataCurta, salvarConfig, abrirSheet } from "./core.js";
+import { $, $$, esc, brl, brlC, brlK, pct, pctAbs, cls, mesCurto, mesLongo, estado, ler, gravar, dataCurta, salvarConfig, abrirSheet, edicaoDe } from "./core.js";
 import { linhas } from "./charts.js";
 import { callout } from "./ui.js";
 import { premissas, exposicao } from "./investimentos.js";
@@ -185,7 +185,7 @@ function medir(d) {
   if (teto > 0 && !lista.some(([k, w]) => k === "btc" && Math.abs(w - teto) < 1e-6)) lista.push(["btc", teto]);
   const pesos = lista.sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] === "btc" ? -1 : 1)).filter(([k]) => j[k] && j.cart)
     .map(([k, w]) => ({ k, w, teto: k === "btc" && Math.abs(w - teto) < 1e-6, ...orcamento(w, j[k].vol, j.cart.vol, j[k].cCart), hist: contra(k, w) }));
-  const pos = (estado.faces.investimentos.edicao?.acoes || []).filter((x) => TICKERS_CRIPTO.test(String(x.papel || "").toUpperCase()));
+  const pos = (edicaoDe("investimentos")?.acoes || []).filter((x) => TICKERS_CRIPTO.test(String(x.papel || "").toUpperCase()));
   return { j, n, meses: comuns.map((s) => s.mes), de: comuns[0]?.mes, ate: comuns[n - 1]?.mes, agora, pesos, pos };
 }
 

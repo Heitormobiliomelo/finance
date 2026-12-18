@@ -5,7 +5,7 @@
 // Renda fixa = pós × IPCA+ × pré contra o alvo, destino do aporte, régua do prefixado, crédito e FGC.
 // Global = dolarização (moeda) e risco estrangeiro (EUA, China) contra o alvo.
 // Premissas = as variáveis que governam tudo acima; salvas em premissas.json no Drive (o Cowork lê).
-import { $, $$, esc, brl, brlD, brlK, pct, pctAbs, pp, cls, n1, mesCurto, mesLongo, ICONE, estado, CFG, abrirSheet, salvarConfig } from "./core.js";
+import { $, $$, esc, brl, brlD, brlK, pct, pctAbs, pp, cls, n1, mesCurto, mesLongo, ICONE, estado, CFG, abrirSheet, salvarConfig, edicaoDe } from "./core.js";
 import { linhas } from "./charts.js";
 import { halteres, divergente, concentracao } from "./viz.js";
 import { statusTxt } from "./adaptador.js";
@@ -17,7 +17,7 @@ const ALIAS = { mes: "visao", evolucao: "visao", carteira: "acoes", alocacao: "r
 export function renderInvest(el, subPedido, irSub) {
   const pedido = ALIAS[subPedido] || subPedido;
   const sub = SUBS.some(([k]) => k === pedido) ? pedido : "visao";
-  const e = estado.faces.investimentos.edicao;
+  const e = edicaoDe("investimentos");
   el.innerHTML = `
     <h1 class="large-title">Investimentos</h1>
     <p class="large-sub">Report de ${mesLongo(e.edicao)}${e.revisao > 1 ? ` · revisão ${e.revisao}` : ""}</p>
@@ -395,7 +395,7 @@ export function telaAcoes(el, e) {
 
   el.innerHTML = `
     <div class="tile-escuro">
-      <div class="agora-cab"><div><div class="eyebrow">Estratégia das casas · ${mesCurto(e.edicao)}</div><h2>${esc(titulo)}</h2></div></div>
+      <div class="agora-cab"><div><div class="eyebrow">Estratégia das casas · ${mesCurto(e.base_report || e.edicao)}${e.base_report ? " (último report)" : ""}</div><h2>${esc(titulo)}</h2></div></div>
       ${brief({
         fazer: fazer.length ? `${fazer.length} ${fazer.length === 1 ? "movimento" : "movimentos"}; o resto da carteira fica como está.` : "Nenhuma ordem aberta e nenhum papel saiu do consenso. Não mexer é resultado válido.",
         porque: "O consenso prioriza ideias, não governa giro: no backtest o ganho foi +1,31 p.p./mês bruto, +0,31 líquido a 25 bps e negativo a 40 bps, sem significância.",

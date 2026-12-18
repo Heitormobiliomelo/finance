@@ -43,8 +43,8 @@ export const statusTxt = (s) => /^AGUARDANDO_/.test(s || "") ? (/\d/.test(s) ? `
   : s === "EM_TESTE" ? "em teste" : acentuar(String(s || "").replace(/_/g, " ").toLowerCase()).replace(/^(\d)t(\d\d)/, "$1T$2");
 const chaveCom =(o, prefixo) => { const k = Object.keys(o || {}).find((x) => x.startsWith(prefixo) && typeof o[x] === "number"); return k ? o[k] : undefined; };
 // FGC e IR pelo tipo do título (nome começa pelo instrumento). Debênture: isenção depende de ser incentivada → null.
-const fgcDe = (a) => (/^(CDB|LCA|LCI|LC|RDB|LCD)\b/i.test(a) ? true : /^(CRI|CRA|DEB|Deb[eê]nture)\b/i.test(a) ? false : null);
-const regimeDe = (a) => (/^(LCA|LCI|CRI|CRA)\b/i.test(a) ? "isento" : /^(CDB|RDB|LC)\b/i.test(a) ? "tributado" : null);
+export const fgcDe = (a) => (/^(CDB|LCA|LCI|LC|RDB|LCD)\b/i.test(a) ? true : /^(CRI|CRA|DEB|Deb[eê]nture)\b/i.test(a) ? false : null);
+export const regimeDe = (a) => (/^(LCA|LCI|CRI|CRA)\b/i.test(a) ? "isento" : /^(CDB|RDB|LC)\b/i.test(a) ? "tributado" : null);
 
 const pctN = (v) => (typeof v === "number" ? num(v, 2).replace(/,0+$/, "").replace(/(,\d*?)0+$/, "$1") + "%" : "n/d");
 const eTese = (r) => { const id = String(r.id || "").toLowerCase(); return /gatilho|abandono/.test(id) || (/tese/.test(id) && !/[a-z]{4}\d{1,2}/.test(id)); };

@@ -3,7 +3,7 @@
 // v0.6: a meta deixa de ser um número fixo. Você define a meta do próximo mês; ela vale até ser mudada
 // (meta volante) e cada mês é julgado contra a meta que valia para ele. O plano (R$ 10 mil) e o piso
 // estrutural (R$ 8 mil) ficam como referências para ir comprimindo.
-import { $, $$, esc, brl, brlD, brlK, brlMil, pctAbs, clsGasto, mesCurto, mesLongo, mesNome, ICONE, abrirSheet, estado, ler, gravar, somaMeses, difMeses, salvarConfig } from "./core.js";
+import { $, $$, esc, brl, brlD, brlK, brlMil, pctAbs, clsGasto, mesCurto, mesLongo, mesNome, ICONE, abrirSheet, estado, ler, gravar, somaMeses, difMeses, salvarConfig, edicaoDe } from "./core.js";
 import { barras, kEixo } from "./charts.js";
 import { bullet } from "./viz.js";
 import { chips, segCard, ligar, ligarIr, ranking, capsulas, metricas, callout, acaoLinha, anel } from "./ui.js";
@@ -16,7 +16,7 @@ const CORES = { novo: "var(--serie-1)", rigida: "var(--serie-neutra)" };
 export function renderCartao(el, subPedido, irSub) {
   const pedido = ALIAS[subPedido] || subPedido;
   const sub = SUBS.some(([k]) => k === pedido) ? pedido : "mes";
-  const e = estado.faces.cartao.edicao;
+  const e = edicaoDe("cartao");
   el.innerHTML = `
     <h1 class="large-title">Cartão</h1>
     <p class="large-sub">Fatura de ${mesLongo(e.edicao)}${e.revisao > 1 ? ` · revisão ${e.revisao}` : ""}</p>
@@ -509,7 +509,7 @@ const selParc = { mes: null };
 export const secaoFaturasFuturas = {
   num: null, curto: "Faturas futuras", titulo: "Faturas futuras, mês a mês",
   render(el) {
-    const e = estado.faces.cartao.edicao;
+    const e = edicaoDe("cartao");
     if (!e) { el.innerHTML = `<div class="estado-face"><b>Sem edição do cartão</b>Toque em atualizar para buscar no Drive.</div>`; return; }
     telaParcelas(el, e, { noReport: true });
   },

@@ -11,6 +11,8 @@ import { renderDados, confirmarEnvio, situacao } from "./dados.js";
 import { renderReport } from "./report.js";
 import { renderExplorar } from "./explorar.js";
 import { renderEstrategia } from "./estrategia.js";
+import { derivarEdicoes, appNaFrente } from "./edicaoapp.js";
+import { renderMesApp } from "./mesapp.js";
 import { secaoExecucao } from "./execucao.js";
 import { secaoAssinaturas } from "./assinaturas.js";
 import { renderTarefas, pendentesAgora } from "./tarefas.js";
@@ -19,15 +21,24 @@ import { renderTarefas, pendentesAgora } from "./tarefas.js";
 // duas visões livres com filtros; Estratégia é o único lugar onde se decide algo. Execução vem da B3, sem confirmação.
 const ABAS = {
   resumo: { titulo: "Agora", icone: ICONE.resumo, render: (el) => renderResumo(el, (a, s) => ir(a, { sub: s })) },
-  cartao: { titulo: "Cartão", icone: ICONE.cartao, render: (el, sub, irSub) => renderReport(el, "cartao", { titulo: "Cartão", sub, irSub, extra: [secaoFaturasFuturas, secaoAssinaturas],
-    semReport: (x) => (estado.faces.cartao.edicao ? renderCartao(x, sub, irSub) : semFace(x, "cartao", "Cartão")) }) },
-  investimentos: { titulo: "Investimentos", icone: ICONE.invest, render: (el, sub, irSub) => renderReport(el, "investimentos", { titulo: "Investimentos", sub, irSub, extra: [secaoExecucao, secaoCripto],
-    semReport: (x) => (estado.faces.investimentos.edicao ? renderInvest(x, sub, irSub) : semFace(x, "investimentos", "Investimentos")) }) },
+  cartao: { titulo: "Cartão", icone: ICONE.cartao, render: (el, sub, irSub) => face(el, "cartao", "Cartão", sub, irSub, [secaoFaturasFuturas, secaoAssinaturas], renderCartao) },
+  investimentos: { titulo: "Investimentos", icone: ICONE.invest, render: (el, sub, irSub) => face(el, "investimentos", "Investimentos", sub, irSub, [secaoExecucao, secaoCripto], renderInvest) },
   explorar: { titulo: "Explorar", icone: ICONE.explorar, render: renderExplorar },
   estrategia: { titulo: "Estratégia", icone: ICONE.estrategia, render: renderEstrategia },
   tarefas: { titulo: "Tarefas", icone: ICONE.tarefas, render: renderTarefas, fora: true },
   dados: { titulo: "Dados", icone: ICONE.nuvem, render: renderDados, fora: true },
 };
+// v0.10: mês que o report ainda não cobre abre na edição montada pelo app; o report anterior fica a um toque.
+const verReport = { cartao: false, investimentos: false };
+function face(el, f, titulo, sub, irSub, extra, nativa) {
+  if (appNaFrente(f) && !verReport[f]) {
+    return renderMesApp(el, f, { titulo, sub, irSub, verReport: () => { verReport[f] = true; irSub(null); } });
+  }
+  const app = appNaFrente(f) ? estado.faces[f].app : null;
+  const topo = app ? { html: `<button class="btn-texto" id="ver-app">${mesCurto(app.edicao)} já está no app ›</button>`, ligar: (x) => x.querySelector("#ver-app")?.addEventListener("click", () => { verReport[f] = false; irSub(null); }) } : null;
+  return renderReport(el, f, { titulo, sub, irSub, extra, topo,
+    semReport: (x) => (estado.faces[f].edicao ? nativa(x, sub, irSub) : semFace(x, f, titulo)) });
+}
 const semFace = (el, f, t) => { el.innerHTML = `<h1 class="large-title">${t}</h1><div class="estado-face"><b>Sem report nem edição</b>${esc(estado.faces[f].erro || "Toque em atualizar para buscar no Drive.")}</div>`; };
 /** Rotas antigas (e botões das telas antigas) caem no lugar novo de cada coisa. */
 const ALIAS = {
@@ -224,6 +235,9 @@ async function atualizar() {
   btn.classList.add("girando");
   try {
     const res = await atualizarTudo();
+    const antes = Object.fromEntries(FACES.map((f) => [f, estado.faces[f].app?.edicao || null]));
+    const novos = await derivarEdicoes();   // v0.10: fatura ou B3 nova vira o mês do app na hora, sem esperar o report
+    const msgApp = FACES.filter((f) => novos[f] && novos[f] !== antes[f]).map((f) => `${NOME_FACE[f]} de ${mesCurto(novos[f])} montado pelo app`);
     // Mesma causa nas duas faces (login cancelado, sem rede): uma mensagem só, sem repetir.
     const erros = res.map((r, i) => (r.status === "rejected" ? [NOME_FACE[FACES[i]], r.reason?.message || "erro"] : null)).filter(Boolean);
     const falhas = new Set(erros.map((x) => x[1])).size === 1 && erros.length > 1 ? [erros[0][1]] : erros.map(([f, m]) => `${f}: ${m}`);
@@ -233,7 +247,7 @@ async function atualizar() {
     }
     render();
     if (falhas.length) toast(falhas.join(" · "), true);
-    else toast(DEMO ? "Demonstração · dados locais" : "Atualizado");
+    else toast(DEMO ? "Demonstração · dados locais" : ["Atualizado", ...msgApp].join(" · "));
   } finally { btn.classList.remove("girando"); atualizando = false; }
 }
 

@@ -76,9 +76,9 @@ export function limparTudo() {
 }
 
 // ---------- Estado ----------
-// faces[f] = { edicao, serie, erro, sync }; registro[f] = { "AAAA-MM": { id: {valor, nota, em} } }
+// faces[f] = { edicao (do report do Cowork), app (montada pelo app dos dados brutos, v0.10), serie, erro, sync }; registro[f] = { "AAAA-MM": { id: {valor, nota, em} } }
 export const estado = {
-  faces: Object.fromEntries(FACES.map((f) => [f, { edicao: ler(`${f}:edicao`), serie: ler(`${f}:serie`), erro: null, sync: ler(`${f}:sync`) }])),
+  faces: Object.fromEntries(FACES.map((f) => [f, { edicao: ler(`${f}:edicao`), app: ler(`${f}:app`), serie: ler(`${f}:serie`), erro: null, sync: ler(`${f}:sync`) }])),
   registro: Object.fromEntries(FACES.map((f) => [f, ler(`${f}:registro`) || {}])),
   inventario: ler("inventario"),            // arquivos das pastas de entrada e de relatórios (aba Dados)
   historicoCartao: ler("historicoCartao"),  // AAAA-MM -> resumo de cada fatura lida da nuvem
@@ -86,7 +86,13 @@ export const estado = {
   config: { metas: ler("config:metas"), premissas: ler("config:premissas"), cripto: ler("config:cripto") },   // metas_cartao.json, premissas.json, cripto_carteira.json
   token: null, tokenExp: 0,
 };
-export const temDados = () => FACES.some((f) => estado.faces[f].edicao);
+export const temDados = () => FACES.some((f) => edicaoDe(f));
+/** v0.10: edição em uso para os NÚMEROS de uma face. A do app (montada da fatura ou do Excel da B3, sem esperar o
+ *  report) quando é de um mês mais novo que a do report; senão a do report. Decisões e registro continuam na do report. */
+export function edicaoDe(f) {
+  const st = estado.faces[f];
+  return st.app && (!st.edicao || st.app.edicao > st.edicao.edicao) ? st.app : st.edicao;
+}
 
 // Eventos simples entre módulos
 const ouvintes = {};
@@ -563,7 +569,7 @@ export function edicaoEsperada(face, hoje = new Date()) {
   return face === "cartao" ? (passou ? am : somaMeses(am, -1)) : somaMeses(am, passou ? -1 : -2);
 }
 export function atraso(face) {
-  const e = estado.faces[face].edicao; if (!e) return null;
+  const e = edicaoDe(face); if (!e) return null;   // dado novo do app conta: o atraso é dos números, não do report
   return Math.max(0, difMeses(e.edicao, edicaoEsperada(face)));
 }
 
