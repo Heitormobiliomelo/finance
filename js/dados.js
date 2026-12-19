@@ -206,15 +206,16 @@ export async function confirmarEnvio(file, el) {
   // Fatura aberta: o CSV de um mês cuja fatura ainda não fechou (ou com lançamento do dia do fechamento em diante)
   // entraria incompleto no histórico como se fosse fechado. v0.9.5: confere também contra a fatura do Open Finance.
   const fech = CFG.ciclo.cartao.fechamento;
+  let futura = false;   // v0.10.1: fatura que ainda não fechou não sobe (o app a ignoraria no histórico)
   if (resumo && id.mes) {
     const [ya, ma] = id.mes.split("-").map(Number);
-    if (new Date() < new Date(ya, ma - 1, fech + 1)) avisos.push(["warn", `A fatura de ${mesCurto(id.mes)} só fecha no dia ${fech}: este CSV parece da fatura ainda aberta e entraria incompleto no histórico. Prefira a fatura fechada.`]);
+    if (new Date() < new Date(ya, ma - 1, fech)) { futura = true; avisos.push(["neg", `A fatura de ${mesCurto(id.mes)} só fecha no dia ${fech}: este CSV é uma prévia (só as parcelas e compras lançadas até agora) e não entra como fatura fechada. As parcelas futuras o app já calcula sozinho.`]); }
     else if (resumo.ate && resumo.ate >= `${id.mes}-${String(fech).padStart(2, "0")}`) avisos.push(["warn", `Há lançamentos do dia ${fech} em diante: pode ser a fatura do mês seguinte. Prefira a fatura fechada.`]);
     const pf = (estado.pluggy?.faturas || []).find((x) => x.mes === id.mes)?.total_fatura;
     if (pf != null) avisos.push(Math.abs(pf - resumo.total) <= 1 ? ["tint", `Confere com a fatura de ${mesCurto(id.mes)} do Nubank pelo Open Finance (${brl(pf)}).`]
       : ["warn", `O total deste CSV (${brl(resumo.total)}) difere da fatura de ${mesCurto(id.mes)} do Nubank pelo Open Finance (${brl(pf)}). Confira se exportou a fatura certa.`]);
   }
-  const bloqueia = !id.fonte || !!ilegivel || (resumo && resumo.n === 0);
+  const bloqueia = !id.fonte || !!ilegivel || (resumo && resumo.n === 0) || futura;
 
   const fechar = abrirSheet("Enviar para a nuvem", `
     <div class="card">

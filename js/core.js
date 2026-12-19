@@ -323,6 +323,16 @@ async function carregarTaxonomia(inv) {
   return usarTaxonomia(dados) ? k : "sem";
 }
 
+/** Fatura do mês ym já fechou e o arquivo foi criado depois do fechamento? O Nubank também exporta faturas futuras
+ *  (só as parcelas lançadas até ali); em 12/12/2026 três delas (jan a mar/27) foram parar na pasta das fechadas e o
+ *  app passou a mostrar mar/27 como o mês do cartão. v0.10.1. */
+export function faturaFechada(ym, f, hoje = new Date()) {
+  const dia = String(CFG.ciclo?.cartao?.fechamento ?? 13).padStart(2, "0"), fecha = `${ym}-${dia}`;
+  const hj = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
+  if (hj < fecha) return false;
+  const criado = String(f?.createdTime || f?.modifiedTime || "").slice(0, 10);
+  return !criado || criado >= fecha;
+}
 /** Baixa (com cache por id + data de modificação) e resume todas as faturas da nuvem. */
 async function carregarHistoricoCartao(inv) {
   const fonte = CFG.fontes.find((f) => f.id === "nubank"); const re = new RegExp(fonte.padrao, "i");
@@ -330,6 +340,7 @@ async function carregarHistoricoCartao(inv) {
   const porMes = {};
   inv.filter((f) => fonte.pastas.some((p) => f.parents?.includes(p)) && re.test(f.name)).forEach((f) => {
     const [, a, m] = f.name.match(re), ym = `${a}-${m}`;
+    if (!faturaFechada(ym, f)) return;   // prévia de fatura futura: não é fatura fechada (v0.10.1)
     if (!porMes[ym] || String(f.modifiedTime) > String(porMes[ym].modifiedTime)) porMes[ym] = f;
   });
   const arqs = Object.values(porMes);
