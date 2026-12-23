@@ -100,6 +100,7 @@ function irSub(s) {
 }
 
 function render() {
+  clearTimeout(esperaTela);
   if (!temDados()) return onboarding();
   $("#tabbar").hidden = false;
   $("#navbar").hidden = false;
@@ -160,7 +161,7 @@ let toastT = null;
 function toast(txt, erro = false) {
   const t = $("#toast");
   t.textContent = txt; t.classList.toggle("erro", erro); t.classList.add("visivel");
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("visivel"), 2600);
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("visivel"), erro ? 4200 : 2600);   // erro diz o próximo passo: mais tempo para ler
 }
 on("status", ({ txt, erro }) => toast(txt, erro));
 
@@ -227,10 +228,16 @@ pintarPrivado();
 on("registro", badge);
 on("ir", ({ aba: a, sub }) => ir(a, { sub }));   // botões de ação de qualquer tela
 
-let atualizando = false;
+let atualizando = false, tentouEm = 0, esperaTela = null;
+// Digitando ou com texto selecionado, a tela nova espera terminar: redesenhar fecharia o teclado e apagaria a seleção.
+const copiando = () => getSelection()?.type === "Range";
+function redesenhar() {
+  if (copiando() || document.activeElement?.matches?.("input,select,textarea")) esperaTela = setTimeout(redesenhar, 1500);
+  else render();
+}
 async function atualizar() {
   if (atualizando) return;
-  atualizando = true;
+  atualizando = true; tentouEm = Date.now();
   const btn = $("#btn-atualizar");
   btn.classList.add("girando");
   try {
@@ -245,7 +252,7 @@ async function atualizar() {
       const el = $("#erro-login"); if (el) { el.textContent = falhas.join(" · "); el.hidden = false; }
       return;
     }
-    render();
+    redesenhar();
     if (falhas.length) toast(falhas.join(" · "), true);
     else toast(DEMO ? "Demonstração · dados locais" : ["Atualizado", ...msgApp].join(" · "));
   } finally { btn.classList.remove("girando"); atualizando = false; }
@@ -253,13 +260,21 @@ async function atualizar() {
 
 // ---------- Atualização automática ----------
 // Dados com mais de 6 h são buscados sozinhos: ao voltar para o app (se o acesso ao Google ainda vale) ou no
-// primeiro toque (o Google só abre a janela de acesso com um toque seu; com o acesso já dado, ela fecha sozinha).
+// primeiro toque livre (o Google só abre a janela de acesso com um toque seu; com o acesso já dado, ela fecha sozinha).
+// v0.10.2: abrir link, escolher arquivo, digitar e copiar precisam do toque inteiro, e a janela do Google tomava a vez
+// deles. Bloco que abre e gráfico também ficam de fora: a tela redesenhada desfazia o que o toque acabou de fazer.
+// A busca espera o próximo toque livre, no máximo uma vez a cada 10 minutos. O botão Atualizar não espera.
+const PRECISA_DO_TOQUE = "a[href], input, select, textarea, label, summary, .grafico, [data-religar], [data-tarefa-religar], .sheet, .veu, .navbar .fonte, #btn-ajustes, #btn-atualizar";
 const HORAS_VELHO = 6;
 function dadosVelhos() {
   const s = FACES.map((f) => estado.faces[f].sync).filter(Boolean).sort()[0];
   return !s || Date.now() - new Date(s).getTime() > HORAS_VELHO * 36e5;
 }
-document.addEventListener("click", () => { if (!DEMO && temDados() && dadosVelhos()) atualizar(); }, { capture: true });
+document.addEventListener("click", (ev) => {
+  if (DEMO || !temDados() || !dadosVelhos() || !navigator.onLine || Date.now() - tentouEm < 6e5) return;
+  if (ev.target.closest?.(PRECISA_DO_TOQUE) || copiando()) return;
+  atualizar();
+}, { capture: true });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   navigator.serviceWorker?.getRegistration?.().then((r) => r?.update()).catch(() => { });   // versão nova do app

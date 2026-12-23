@@ -127,6 +127,13 @@ function obterToken() {
     .finally(() => { pedindoToken = null; }));
 }
 let ultimaFalha = null;
+// O Google explica em inglês por que o acesso não saiu; na tela vai o motivo em português e o próximo passo.
+const SEM_ACESSO = {
+  access_denied: "Falta a permissão do Google Drive. Toque em Atualizar e aceite o acesso.",
+  popup_closed: "Login cancelado. Toque em Atualizar para tentar de novo.",
+  popup_failed_to_open: "O navegador bloqueou a janela do Google. Toque em Atualizar.",
+};
+const semAcesso = (motivo) => new Error(SEM_ACESSO[motivo] || `O Google não liberou o acesso (${motivo || "sem motivo"}). Toque em Atualizar.`);
 async function pedirToken() {
   if (!CFG.GOOGLE_CLIENT_ID || CFG.GOOGLE_CLIENT_ID.startsWith("COLE_AQUI")) throw new Error("Client ID do Google não configurado em config.js.");
   await carregarGis();
@@ -134,10 +141,10 @@ async function pedirToken() {
     const cliente = google.accounts.oauth2.initTokenClient({
       client_id: CFG.GOOGLE_CLIENT_ID, scope: CFG.SCOPES,
       callback: (r) => {
-        if (r.error) return falha(new Error(r.error_description || r.error));
+        if (r.error) return falha(semAcesso(r.error));
         estado.token = r.access_token; estado.tokenExp = Date.now() + (r.expires_in || 3600) * 1000; ok(estado.token);
       },
-      error_callback: (e) => falha(new Error(e?.message || "Login cancelado.")),
+      error_callback: (e) => falha(semAcesso(e?.type)),
     });
     cliente.requestAccessToken({ prompt: ler("logado") ? "" : "consent" });
   });
