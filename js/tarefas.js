@@ -77,7 +77,7 @@ export function tarefas(hoje = new Date()) {
     const parada = ep.status === "parada";
     out.push({ id: "sync", t: "Sincronização no computador", grupo: parada ? "agora" : "auto", nivel: parada ? "warn" : "pos",
       chip: parada ? `Parada há ${Math.round(ep.dias)} dias` : "Ativa",
-      linha: parada ? "Ligue o PC. Se continuar parada, toque em Religar autorização do Google nele." : `Sincronizou ${dataCurta(ep.p.em)}`,
+      linha: parada ? "Ligue o PC na tomada. Se continuar parada, toque em Religar autorização do Google nele." : ep.nuvem ? `Cartão pela nuvem, ${dataCurta(ep.p.nuvem_em)}; saldos e Downloads pelo PC, ${dataCurta(ep.p.em)}` : `Sincronizou ${dataCurta(ep.p.em)}`,
       ficha: {
         oque: "Manter rodando a tarefa diária do PC: busca fatura, saldos e posições no Open Finance e sobe ao Drive o que você deixou em Downloads.",
         porque: "Sem ela, a fatura do Nubank e o relatório da B3 deixado em Downloads não chegam ao Drive.",

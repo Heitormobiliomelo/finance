@@ -12,6 +12,7 @@ import { projecaoPlano, metaDe, proximoMes, horizonte, compromissos, mesAlvo } f
 import { situacao, estadoPluggy, confirmarEnvio, blocoNubank, ligarNubank } from "./dados.js";
 import { ultimoReport } from "./report.js";
 import { proximaTarefa } from "./tarefas.js";
+import { ritmo, cardRitmo } from "./ritmo.js";
 
 // Seleções dentro da página (não mudam de tela).
 const sel = { cartao: "mes", invest: "mes", alertas: "todos", alertasTodos: false, integ: "valor" };
@@ -26,6 +27,7 @@ export function renderResumo(el, ir) {
     <h1 class="large-title">Agora</h1>
     <p class="large-sub">${esc(data.charAt(0).toUpperCase() + data.slice(1))}</p>
 
+    ${(() => { const r = ritmo(); return r ? `${cardRitmo(r)}<div style="height:12px"></div>` : ""; })()}
     ${painelAgora(c, i, ms)}
 
     <div class="card" style="margin-top:12px">
@@ -90,7 +92,7 @@ function painelAgora(c, i, ms) {
       ${p.ep.status === "erro"
         // v0.9.10: conexão de banco com erro se resolve no Meu Pluggy; religar o Google não adianta.
         ? brief({ fazer: `Abra o <b>Meu Pluggy</b> (meu.pluggy.ai) e reconecte ${esc(p.ep.conexao.map((e) => e.item).join(", "))} (login no próprio banco).`, porque: `A sincronização rodou, mas o banco recusou: ${esc(p.ep.conexao.map((e) => e.erro).join("; "))}.`, objetivo: "Fatura e saldos voltando a entrar todo dia às 7h30, sem upload.", proximo })
-        : brief({ fazer: "No computador, toque em <b>Religar autorização do Google</b> e autorize sua conta.", porque: "A autorização do Google caiu (revogada, senha trocada ou 6 meses sem uso); é ela que deixa a fatura chegar sozinha.", objetivo: "Fatura e saldos voltando a entrar todo dia às 7h30, sem upload.", proximo })}
+        : brief({ fazer: "Ligue o computador na tomada: a sincronização roda sozinha ao entrar no Windows. Se não voltar, toque nele em <b>Religar autorização do Google</b>.", porque: "O mais comum é o computador ter ficado desligado, dormindo ou na bateria; mais raro, a autorização do Google caiu.", objetivo: "Fatura e saldos voltando a entrar todo dia às 7h30, sem upload.", proximo })}
       ${blocoNubank(true)}
     </div>`;
   }
@@ -168,7 +170,7 @@ function miniCards(c, i) {
   // Só indicadores que levam a uma ação: quanto dezembro fecha com o plano atual e quanto as parcelas liberam.
   const out = [];
   const ec = edicaoDe("cartao");
-  if (ec) {
+  if (ec && !ritmo()) {   // com a fatura em curso no topo, "livre" e "projetado" já estão lá
     const pr = projecaoPlano(ec), gap = pr.total - pr.meta;
     out.push(mini("cartao", "simular", `${mesLongo(pr.mes).split(" ")[0].replace(/^./, (x) => x.toUpperCase())} projetado`, brl(pr.total), `${gap > 0 ? brl(gap) + " acima" : brl(-gap) + " abaixo"} da meta de ${brlMil(pr.meta)}${pr.ajustado ? " · seu plano" : " · na média"}`, gap > 0 ? "neg" : "pos"));
     const fut = compromissos(ec);

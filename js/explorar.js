@@ -7,13 +7,14 @@ import { submerso, concentracao } from "./viz.js";
 import { chips, segCard, ligar, ranking, metricas } from "./ui.js";
 import { telaParcelas, telaSimular, metaDe, agendaParcelas } from "./cartao.js";
 import { telaPadroes } from "./padroes.js";
+import { telaCurso } from "./ritmo.js";
 import { telaVisao, telaAcoes, telaRF, telaGlobal, classe } from "./investimentos.js";
 import { historicoB3 } from "./b3.js";
 import { NATUREZA_DE } from "./taxonomia.js";
 import { telaCripto } from "./cripto.js";
 
 const SUBS = {
-  c: [["gastos", "Gastos"], ["padroes", "Padrões"], ["parcelas", "Parcelas"], ["simular", "Simular"]],
+  c: [["curso", "Em curso"], ["gastos", "Gastos"], ["padroes", "Padrões"], ["parcelas", "Parcelas"], ["simular", "Simular"]],
   i: [["historico", "Histórico"], ["ativos", "Ativos"], ["movimentos", "Movimentos"], ["visao", "Carteira hoje"], ["acoes", "Ações"], ["rf", "Renda fixa"], ["global", "Global"], ["cripto", "Cripto"]],
 };
 const PERIODOS = [["fut", "Futuras"], ["1m", "1 mês"], ["3m", "3 meses"], ["6m", "6 meses"], ["12m", "12 meses"], ["ano", "Este ano"], ["24m", "24 meses"], ["tudo", "Tudo"], ["per", "De… até…"]];
@@ -29,7 +30,7 @@ Object.assign(F.c, { q: "", cats: [], tipo: "tudo", mes: null }); F.i.q = "";
 const salvar = () => gravar("explorar:filtros", { c: { ...F.c, q: "", cats: [], tipo: "tudo", mes: null, ver: 40 }, i: { ...F.i, q: "" } });
 
 export function renderExplorar(el, sub, irSub) {
-  const [lado0, s0] = String(sub || "c-gastos").split("-");
+  const [lado0, s0] = String(sub || "c-curso").split("-");
   const lado = SUBS[lado0] ? lado0 : "c";
   const s = SUBS[lado].some(([k]) => k === s0) ? s0 : SUBS[lado][0][0];
   el.innerHTML = `<h1 class="large-title">Explorar</h1>
@@ -48,7 +49,7 @@ export function renderExplorar(el, sub, irSub) {
     const e = edicaoDe("cartao");
     if (s === "gastos") return telaGastos(corpo, re);
     if (!e) return semEdicao(corpo, "do cartão");
-    return ({ padroes: telaPadroes, parcelas: telaParcelas, simular: telaSimular })[s](corpo, e);
+    return ({ curso: telaCurso, padroes: telaPadroes, parcelas: telaParcelas, simular: telaSimular })[s](corpo, e);
   }
   const e = edicaoDe("investimentos");
   if (s === "cripto") return telaCripto(corpo);   // cotações públicas: funciona até sem edição

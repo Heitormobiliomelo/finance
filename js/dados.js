@@ -303,7 +303,9 @@ function secaoChecagens() {
 /** Estado do Open Finance pelo _sync_pluggy.json: ativa, com erro, parada (sem rodar há 2 dias) ou só possível. */
 export function estadoPluggy(p = estado.pluggy) {
   if (!p?.em) return { status: "possivel" };
-  const dias = (Date.now() - new Date(p.em).getTime()) / 864e5;
+  // v0.11: "parada" só quando nem a nuvem nem o computador coletaram; o computador sozinho parado não trava a fatura.
+  const idade = (x) => (x ? (Date.now() - new Date(x).getTime()) / 864e5 : Infinity);
+  const dias = Math.min(idade(p.em), idade(p.nuvem_em)), diasPc = idade("pc_em" in p ? p.pc_em : p.em);
   const vence = (p.itens || []).map((i) => i.consentimento_ate).filter(Boolean).sort()[0] || null;
   const diasVence = vence ? (new Date(vence).getTime() - Date.now()) / 864e5 : null;
   // v0.9.10: erro de dados (fatura que não fecha com o Open Finance) não é conexão caída: não manda reconectar.
@@ -311,7 +313,7 @@ export function estadoPluggy(p = estado.pluggy) {
   const ehDados = (e) => e.tipo === "dados" || /^fatura \d{4}-\d{2}/.test(e.erro || "");
   const conexao = (p.erros || []).filter((e) => !ehDados(e)), dados = (p.erros || []).filter(ehDados);
   const status = conexao.length ? "erro" : dias > 2 ? "parada" : dados.length ? "conferir" : "ativa";
-  return { status, dias, vence, diasVence, p, conexao, dados, avisos: p.avisos || [] };
+  return { status, dias, diasPc, nuvem: !!p.nuvem_em, vence, diasVence, p, conexao, dados, avisos: p.avisos || [] };
 }
 function secaoConexoes() {
   const rot = { possivel: ["Possível", "tint"], ativa: ["Ativa", "pos"], erro: ["Com erro", "neg"], conferir: ["Conferir fatura", "warn"], parada: ["Parada", "warn"], indisponivel: ["Indisponível", ""] };
@@ -342,7 +344,8 @@ function sheetConexao(c) {
   const saldo = (p.contas || []).reduce((s, x) => s + (x.saldo || 0), 0);
   abrirSheet(c.nome, `
     <div class="card"><div class="ponte num" style="border:0;margin:0;padding:0">
-      <div><span>Última sincronização</span><b>${dataCurta(p.em)}</b></div>
+      <div><span>${p.nuvem_em ? "Computador" : "Última sincronização"}</span><b>${dataCurta(p.em)}</b></div>
+      ${p.nuvem_em ? `<div><span>Nuvem</span><b>${dataCurta(p.nuvem_em)}</b></div>` : ""}
       <div><span>Conexões</span><b>${(p.itens || []).length}${ep.conexao.length ? ` · ${ep.conexao.length} com erro` : " · todas ok"}</b></div>
       <div><span>Consentimento</span><b>${ep.vence ? dataDia(ep.vence) : "n/d"}</b></div>
     </div></div>

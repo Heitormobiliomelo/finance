@@ -371,11 +371,29 @@ async function carregarHistoricoCartao(inv) {
   return out;
 }
 
+/** Fatura em que cai uma compra feita hoje: do dia do fechamento em diante, a do mês seguinte. */
+export function cicloMes(hoje = new Date()) {
+  const am = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}`;
+  return hoje.getDate() >= CFG.ciclo.cartao.fechamento ? somaMeses(am, 1) : am;
+}
+/** v0.11: junta a coleta da nuvem (_cartao_aberta.json, Apps Script, de hora em hora) com a do computador
+ *  (_sync_pluggy.json, diária). Para a fatura aberta vale a mais recente; saldos e posições só vêm do computador. */
+export function fundirColetas(pc, nuvem) {
+  if (!nuvem?.em || !Array.isArray(nuvem.aberta)) return pc;
+  const nova = !pc?.em || Date.parse(nuvem.em) > Date.parse(pc.em), nub = (e) => /nubank/i.test(e.item || "") && e.tipo !== "dados";
+  const base = { ...(pc || {}), em: pc?.em || nuvem.em, pc_em: pc?.em || null, nuvem_em: nuvem.em };
+  if (!nova) return base;
+  return { ...base, aberta: nuvem.aberta, banco_em: nuvem.banco_em || null, erros: [...(pc?.erros || []).filter((e) => !nub(e)), ...(nuvem.erros || [])] };
+}
+
 /** Fatura do Nubank ainda sem CSV no histórico (aberta, ou fechada à espera do CSV), do _sync_pluggy.json, no formato
  *  do histórico ([data, título, valor, categoria], sem o pagamento). A mais recente; null se não houver. v0.9.5. */
 export function faturaAberta() {
   const h = estado.historicoCartao || {};
-  const a = (estado.pluggy?.aberta || []).filter((x) => x?.mes && Array.isArray(x.linhas) && !h[x.mes]?.l?.length).sort((x, y) => x.mes.localeCompare(y.mes)).pop();
+  // v0.11: a do ciclo de hoje. Uma compra já prevista para a fatura seguinte cria um segundo mês aberto, com uma
+  // linha só; pegar "a mais nova" mostrava esse mês no lugar do corrente.
+  const c = (estado.pluggy?.aberta || []).filter((x) => x?.mes && Array.isArray(x.linhas) && !h[x.mes]?.l?.length).sort((x, y) => x.mes.localeCompare(y.mes));
+  const mes = cicloMes(), a = c.find((x) => x.mes === mes) || c.find((x) => !x.fechada) || c.at(-1);
   if (!a) return null;
   const l = a.linhas.filter(([, t]) => !/pagamento recebido|pagamento de fatura/i.test(String(t))).map(([d, t, v]) => [d, t, Math.round((+v || 0) * 100) / 100, categorizar(t)]);
   return { mes: a.mes, l, fechada: !!a.fechada, em: estado.pluggy?.em || null };
@@ -391,7 +409,9 @@ export async function atualizarNuvem() {
   try {
     const f = inv.find((x) => x.name === "_sync_pluggy.json");
     const txt = DEMO ? (f ? await (await fetch(CFG.demo.pluggy)).text() : null) : f ? await baixar(f.id) : null;
-    estado.pluggy = txt ? { ...JSON.parse(txt), _modificado: f.modifiedTime } : null; gravar("pluggy", estado.pluggy);
+    const fn = DEMO ? null : inv.find((x) => x.name === "_cartao_aberta.json");
+    let nuvem = null; if (fn) try { nuvem = JSON.parse(await baixar(fn.id)); } catch { /* sem a nuvem, vale a do computador */ }
+    estado.pluggy = fundirColetas(txt ? { ...JSON.parse(txt), _modificado: f.modifiedTime } : null, nuvem); gravar("pluggy", estado.pluggy);
   } catch { /* sem sincronização: a conexão aparece como possível */ }
   return inv;
 }
